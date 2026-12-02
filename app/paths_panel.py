@@ -66,6 +66,7 @@ class PathsPanel(QWidget):
         self.motion.setToolTip("Collision check of the arm sweeping between samples (slower).")
         for c in (self.home, self.drive, self.motion):
             f.addRow(c)
+        f.addRow(self._advanced_box(window))
         row = QHBoxLayout()
         self.build_btn = QPushButton("Build paths")
         self.build_btn.setToolTip("Paths of the plan chosen in the Plan panel.")
@@ -127,9 +128,18 @@ class PathsPanel(QWidget):
         self.table.setHorizontalHeaderLabels(["Stop", *[k.capitalize() for k in KINDS], "Total (s)"])
         self.table.verticalHeader().setVisible(False)
         v.addWidget(self.table, 1)
+        row = QHBoxLayout()
         b = QPushButton("Export CSV...")
         b.clicked.connect(lambda: self.export_csv())
-        v.addWidget(b)
+        row.addWidget(b)
+        b = QPushButton("Export user frames...")
+        b.setToolTip(
+            "Robot base to part frame at each stop of the chosen plan, in the robot's own format "
+            "(UR x y z rx ry rz, FANUC X Y Z W P R) plus the rotation matrix: teach these as user frames."
+        )
+        b.clicked.connect(lambda: self.export_user_frames())
+        row.addWidget(b)
+        v.addLayout(row)
         lay.addWidget(g, 1)
         self._enable()
 
@@ -143,12 +153,73 @@ class PathsPanel(QWidget):
             wdg.setEnabled(on)
         self.playbar.setVisible(on)
 
+    def _advanced_box(self, window):
+        g = QGroupBox("Advanced")
+        f = QFormLayout(g)
+        self.adv_spin = QCheckBox("Free tool spin where the group allows it")
+        self.adv_spin.setChecked(True)
+        self.adv_spin.setToolTip("Turn the tool about its axis along a run to keep the joints in range.")
+        self.adv_smooth = QCheckBox("Smooth the joint path")
+        self.adv_smooth.setChecked(True)
+        f.addRow(self.adv_spin)
+        f.addRow(self.adv_smooth)
+        self.adv_order = QComboBox()
+        self.adv_order.addItem("Pattern order", "pattern")
+        self.adv_order.addItem("Shortest tour (GTSP)", "gtsp")
+        self.adv_order.setToolTip(
+            "Order of the groups at a stop: as the patterns give, or the shortest tour."
+        )
+        f.addRow("Point order", self.adv_order)
+        self.adv_between = QComboBox()
+        self.adv_between.addItem("Direct (planned joint move)", "direct")
+        self.adv_between.addItem("Via home", "home")
+        f.addRow("Between groups", self.adv_between)
+        self.adv_timing = QComboBox()
+        self.adv_timing.addItem("Time-optimal (TOPP)", "topp")
+        self.adv_timing.addItem("Trapezoid profile", "trapezoid")
+        self.adv_timing.setToolTip("How the cycle time is computed along each run.")
+        f.addRow("Timing", self.adv_timing)
+        self.adv_jump = QDoubleSpinBox()
+        self.adv_jump.setRange(1, 180)
+        self.adv_jump.setValue(20)
+        self.adv_jump.setSuffix(" °")
+        self.adv_jump.setToolTip("Largest joint change between samples before a run is split.")
+        f.addRow("Joint jump limit", self.adv_jump)
+        self.adv_lift = QDoubleSpinBox()
+        self.adv_lift.setRange(0, 500)
+        self.adv_lift.setValue(30)
+        self.adv_lift.setSuffix(" mm")
+        f.addRow("Lift between runs", self.adv_lift)
+        self.adv_coordinated = QCheckBox("Coordinated motion (rail / gantry moves while working)")
+        self.adv_coordinated.setToolTip(
+            "Instead of stop-and-go: one pass per face with the carrier following the tool and the arm "
+            "doing the rest. Rails and gantries only."
+        )
+        f.addRow(self.adv_coordinated)
+        self.adv = window.advanced_only(g)
+        return g
+
     def settings(self) -> PathSettings:
-        return PathSettings(
+        s = PathSettings(
             step_mm=self.step.value(),
             home=self.home.isChecked(),
             drive=self.drive.isChecked(),
             motion_check=self.motion.isChecked(),
+        )
+        if not self.w.advanced:
+            return s
+        import dataclasses
+
+        return dataclasses.replace(
+            s,
+            spin_opt=self.adv_spin.isChecked(),
+            smooth=self.adv_smooth.isChecked(),
+            order=self.adv_order.currentData(),
+            between=self.adv_between.currentData(),
+            timing=self.adv_timing.currentData(),
+            jump_deg=self.adv_jump.value(),
+            lift_mm=self.adv_lift.value(),
+            coordinated=self.adv_coordinated.isChecked(),
         )
 
     def selected_plan(self):
@@ -422,6 +493,23 @@ class PathsPanel(QWidget):
             self.w.say(f"Cannot write the program: {e}")
             return None
         self.w.say(f"Program written: {path}")
+        return path
+
+    def export_user_frames(self, folder: Path | None = None) -> Path | None:
+        from doc.paths import user_frames_csv
+
+        sol, _ = self.selected_plan()
+        if sol is None or self.doc.project.part is None:
+            self.w.say("Run a plan first.")
+            return None
+        folder = self._folder(folder, "Folder for the user frames CSV")
+        if folder is None:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        text, conv = user_frames_csv(self.doc, sol)
+        path = folder / "userframes.csv"
+        path.write_text(text, encoding="utf-8")
+        self.w.say(f"User frames ({conv}) written: {path}")
         return path
 
     def export_csv(self, folder: Path | None = None) -> Path | None:

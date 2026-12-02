@@ -11,7 +11,9 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -127,7 +130,42 @@ class BuilderPanel(QWidget):
         tf.addRow("Rotation r / p / y", _row(*self.tcp_rpy))
         for s in (*self.tcp_pos, *self.tcp_rpy):
             s.valueChanged.connect(lambda _v: self._tcp_changed())
+        self.datums = QComboBox()
+        self.datums.setToolTip("Coordinate systems of the STEP parts: a TCP placed exactly on one.")
+        bt = QPushButton("Add TCP here")
+        bt.clicked.connect(lambda: self.tcp_from_datum(self.datums.currentText()))
+        self.datum_row = QWidget()
+        self.datum_row.setLayout(_row(self.datums, bt))
+        tf.addRow("From coordinate system", self.datum_row)
+        self.contacts = QListWidget()
+        self.contacts.setMaximumHeight(90)
+        self.contacts.setToolTip(
+            "Parts of this TCP that touch the work (sanding pad, probe tip): the collision check "
+            "lets them touch the part."
+        )
+        self.contacts.itemChanged.connect(self._contact_changed)
+        window.advanced_only(self.contacts)
+        tf.addRow("Contact parts", self.contacts)
         lay.addWidget(self.tcp_box)
+
+        self.coll_box = QGroupBox("Collision geometry")
+        cf = QFormLayout(self.coll_box)
+        from core.collision_mesh import MODE_LABELS
+
+        self.coll_mode = QComboBox()
+        for k, label in MODE_LABELS.items():
+            self.coll_mode.addItem(label, k)
+        self.coll_mode.currentIndexChanged.connect(lambda _i: self._collision_changed())
+        cf.addRow("Mode", self.coll_mode)
+        self.show_collision = QCheckBox("Show collision shapes")
+        self.show_collision.toggled.connect(lambda _on: self.draw())
+        cf.addRow(self.show_collision)
+        bt = QPushButton("Check")
+        bt.setToolTip("Check the package: names, stages, travel, meshes and their collision copies.")
+        bt.clicked.connect(lambda: self.run_check())
+        cf.addRow(bt)
+        window.advanced_only(self.coll_box)
+        lay.addWidget(self.coll_box)
 
         self.travel_box = QGroupBox("Travel")
         tr = QFormLayout(self.travel_box)
@@ -159,6 +197,10 @@ class BuilderPanel(QWidget):
         lay.addWidget(self.mobile_box)
 
         row = QHBoxLayout()
+        bt = QPushButton("Open package...")
+        bt.setToolTip("Load a saved package folder to change it.")
+        bt.clicked.connect(lambda: self.open_package())
+        row.addWidget(bt)
         bt = QPushButton("Save package...")
         bt.setToolTip("Write the package folder: URDF, package.yaml, meshes.")
         bt.clicked.connect(lambda: self.save())
@@ -208,6 +250,11 @@ class BuilderPanel(QWidget):
             for s, v in zip(self.tl, pkg.lift or (0.0, 0.0), strict=True):
                 s.setValue(v * 1000)
             self.mobile_box.setVisible(pkg.kind == "mobile")
+            self.name.setText(pkg.name)
+            self.coll_mode.setCurrentIndex(max(self.coll_mode.findData(pkg.collision.mode), 0))
+            self.datums.clear()
+            self.datums.addItems(self.b.datum_names())
+            self.datum_row.setEnabled(self.datums.count() > 0)
         finally:
             self._loading = False
         self._load_part()
@@ -250,6 +297,13 @@ class BuilderPanel(QWidget):
             return
         self._loading = True
         try:
+            self.contacts.clear()
+            for p in self.b.pkg.parts:
+                it = QListWidgetItem(p.name)
+                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                on = p.name in tcps[i].contact_parts
+                it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+                self.contacts.addItem(it)
             for s, v in zip(self.tcp_pos, tcps[i].pose.xyz, strict=True):
                 s.setValue(v * 1000)
             for s, v in zip(self.tcp_rpy, tcps[i].pose.rpy, strict=True):
@@ -296,6 +350,76 @@ class BuilderPanel(QWidget):
         self.b.set_tcps(tcps)
         self.draw()
 
+    def _contact_changed(self, _item=None) -> None:
+        if self._loading:
+            return
+        i = self.tcps.currentIndex()
+        if not 0 <= i < len(self.b.pkg.tcps):
+            return
+        on = [
+            self.contacts.item(k).text()
+            for k in range(self.contacts.count())
+            if self.contacts.item(k).checkState() == Qt.CheckState.Checked
+        ]
+        self.b.set_contacts(i, on)
+
+    def set_contact(self, part: str, on: bool) -> None:
+        for k in range(self.contacts.count()):
+            it = self.contacts.item(k)
+            if it.text() == part:
+                it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    def tcp_from_datum(self, label: str) -> bool:
+        try:
+            f = self.b.tcp_from_datum(label)
+        except ValueError as e:
+            self.w.say(str(e))
+            return False
+        self._load()
+        self.tcps.setCurrentIndex(self.tcps.findText(f.name))
+        return True
+
+    def _collision_changed(self) -> None:
+        if self._loading:
+            return
+        c = self.b.pkg.collision.model_copy(update={"mode": self.coll_mode.currentData()})
+        self.b._update(collision=c)
+        self.draw()
+
+    def collision_actors(self) -> list:
+        return list(getattr(self, "_coll", []))
+
+    def run_check(self) -> str:
+        """The package's problems (or OK) in the status line; also builds every collision copy."""
+        from core.urdf_package import part_collision
+
+        problems = list(self.b.check())
+        for p in self.b.pkg.parts:
+            try:
+                part_collision(self.b.pkg, p, self.b.mesh_dir or self.work)
+            except Exception as e:  # noqa: BLE001 - shown to the user
+                problems.append(f"{p.name}: collision shape: {e}")
+        text = "Check: OK." if not problems else f"Check: {len(problems)} problem(s): " + "; ".join(problems)
+        self.status.setText(text)
+        self.w.say(text)
+        return text
+
+    def open_package(self, folder: Path | None = None) -> bool:
+        if folder is None:
+            d = QFileDialog.getExistingDirectory(self, "Package folder to open")
+            if not d:
+                return False
+            folder = Path(d)
+        try:
+            urdf = self.b.open(Path(folder), self.work)
+        except (ValueError, OSError) as e:
+            self.w.say(f"Not opened: {e}")
+            return False
+        self._load()
+        self.status.setText(f"Opened {urdf}")
+        self.w.say(f"Package opened: {self.b.pkg.name} ({len(self.b.pkg.parts)} parts).")
+        return True
+
     def _travel_changed(self) -> None:
         if self._loading:
             return
@@ -331,13 +455,16 @@ class BuilderPanel(QWidget):
             path = Path(f)
         path = Path(path)
         name = safe(path.stem)
+        datums = []
         try:
             if path.suffix.lower() in (".step", ".stp"):
+                from core.step_datums import read_datums
                 from core.tool_import import step_mesh
 
                 rel = f"{name}.stl"
                 step_mesh(path).export(self.work / rel)
                 units = "m"
+                datums = read_datums(path.read_bytes().decode("latin-1", errors="replace"))
             else:
                 rel = f"{name}{path.suffix.lower()}"
                 shutil.copy(path, self.work / rel)
@@ -346,6 +473,11 @@ class BuilderPanel(QWidget):
             self.w.say(f"Mesh not added: {e}")
             return None
         part = self.b.add(Part(name=name, stage=self.b.default_stage(), shape="mesh", mesh=rel, units=units))
+        if datums:
+            from core.transforms import matrix_to_pose
+
+            self.b.set_datums(len(self.b.pkg.parts) - 1, {d.name: matrix_to_pose(d.T) for d in datums})
+            self.w.say(f"{path.name}: {len(datums)} coordinate system(s); add a TCP on one in the TCP box.")
         self._load()
         self.parts.setCurrentRow(len(self.b.pkg.parts) - 1)
         return part
@@ -422,6 +554,7 @@ class BuilderPanel(QWidget):
 
         self._clear_preview()
         pl = self.w.view.plotter
+        visual: dict = {}  # part name -> its drawn mesh (what it collides as, when no copy is made)
         on = self.w.view.isolated
         for p in self.b.pkg.parts:
             try:
@@ -437,6 +570,7 @@ class BuilderPanel(QWidget):
                 m = primitive_mesh(prim)
             except Exception:  # noqa: BLE001 - a part that cannot be drawn is skipped in the preview
                 continue
+            visual[p.name] = m
             a = pl.add_mesh(
                 to_pv(m), color=PREVIEW_COLOR, reset_camera=False, render=False, smooth_shading=True
             )
@@ -457,6 +591,30 @@ class BuilderPanel(QWidget):
                 a.user_matrix = T
                 a.SetVisibility(on)
                 self.preview.append(a)
+        self._coll = []
+        if self.show_collision.isChecked():
+            from core.urdf_package import part_collision
+
+            for p in self.b.pkg.parts:
+                try:
+                    m = part_collision(self.b.pkg, p, self.b.mesh_dir or self.work)
+                except Exception:  # noqa: BLE001 - Check reports it
+                    continue
+                m = m if m is not None else visual.get(p.name)
+                if m is None:
+                    continue
+                a = pl.add_mesh(
+                    to_pv(m),
+                    color="#3a8ee6",
+                    opacity=0.35,
+                    style="wireframe",
+                    reset_camera=False,
+                    render=False,
+                )
+                a.user_matrix = pose_to_matrix(p.pose)
+                a.SetVisibility(on)
+                self.preview.append(a)
+                self._coll.append(a)
         pl.render()
 
     def show(self, on: bool) -> None:

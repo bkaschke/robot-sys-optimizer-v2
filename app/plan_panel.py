@@ -107,6 +107,7 @@ class PlanPanel(QWidget):
         self.z_note = QLabel()
         self.z_note.setWordWrap(True)
         f.addRow(self.z_note)
+        f.addRow(self._advanced_box(window))
         row = QHBoxLayout()
         self.run_btn = QPushButton("Plan")
         self.run_btn.clicked.connect(lambda: self.run())
@@ -142,12 +143,52 @@ class PlanPanel(QWidget):
         )
         self.show_ghosts.toggled.connect(lambda _: self._overlays())
         sf.addWidget(self.show_ghosts)
+        from doc.heatmap import SCORES
+
+        self.score_by = QComboBox()
+        self.score_by.addItem("Stops (coverage)", "stop")
+        for k, (label, unit, _lo, _hi) in SCORES.items():
+            self.score_by.addItem(f"{label} ({unit})", k)
+        self.score_by.setToolTip(
+            "What the part is painted by when the coverage box is ticked: each stop's colour, or a "
+            "score of the shown plan's points (red = poor, green = good)."
+        )
+        self.score_by.currentIndexChanged.connect(lambda _i: self._overlays())
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Paint the part by"))
+        row.addWidget(self.score_by, 1)
+        box = QWidget()
+        box.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        sf.addWidget(window.advanced_only(box))
+        self.show_base_map = QCheckBox("Base placement map (floor)")
+        self.show_base_map.setToolTip(
+            "Colours the floor by how many targets a robot standing there could reach (reachability "
+            "map, no collisions); the blue disc is the best position."
+        )
+        self.show_base_map.toggled.connect(lambda on: self.base_map() if on else self.w.view.show_floor_map())
+        sf.addWidget(window.advanced_only(self.show_base_map))
+        self.show_envelope = QCheckBox("Reach envelope at each stop")
+        self.show_envelope.setToolTip(
+            "A see-through sphere per stop: the robot's reach plus the tool. A layout aid, not a "
+            "safety assessment (the risk assessment decides the guarding)."
+        )
+        self.show_envelope.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(window.advanced_only(self.show_envelope))
         lay.addWidget(sg)
         from app.frame_search import FrameSearch
 
         self.frames = FrameSearch(window, self)
         self.frame_btn, self.frame_table = self.frames.btn, self.frames.table
         lay.addWidget(self.frames)
+        from app.tool_opt_panel import ToolOptPanel
+
+        self.tool_opt = ToolOptPanel(window, self)
+        lay.addWidget(self.tool_opt)
+        from app.tolerance_box import ToleranceBox
+
+        self.tolerance = window.advanced_only(ToleranceBox(window, self))
+        lay.addWidget(self.tolerance)
         self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
@@ -240,6 +281,8 @@ class PlanPanel(QWidget):
         doc = self.doc
         if hasattr(self, "frames"):
             self.frames.update_state()
+        if hasattr(self, "tool_opt"):
+            self.tool_opt.update_state()
         if doc is None:
             return
         self.max_stations.setValue(doc.get("optimizer").max_stations)
@@ -263,8 +306,67 @@ class PlanPanel(QWidget):
 
     # --- running ------------------------------------------------------------------------------
 
+    def _advanced_box(self, window):
+        """v1's station planner options, shown in Advanced mode only."""
+        from PySide6.QtWidgets import QDoubleSpinBox
+
+        from opt.methods import METHODS
+
+        self.adv = QGroupBox("Advanced planner settings")
+        f = QFormLayout(self.adv)
+
+        def combo(slot):
+            c = QComboBox()
+            for m in METHODS[slot]:
+                c.addItem(m.name, m.key)
+                c.setItemData(c.count() - 1, m.short, 3)
+            return c
+
+        self.refine = combo("station_refine")
+        self.refine.setToolTip("How each stop's position is fine-tuned after the first cover.")
+        f.addRow("Refinement", self.refine)
+        self.objective = combo("station_objective")
+        self.objective.setToolTip(
+            "Weighted: cheapest plan first. Pareto: the trade-off plans (stops, cycle, clearance). "
+            "Robust: plans scored by their worst case under part / stop tolerance."
+        )
+        f.addRow("Objective", self.objective)
+        self.step = QDoubleSpinBox()
+        self.step.setRange(20, 1000)
+        self.step.setValue(100)
+        self.step.setSuffix(" mm")
+        self.step.setToolTip("Spacing of the candidate base positions (smaller: finer, slower).")
+        f.addRow("Candidate grid", self.step)
+        self.zoning = QCheckBox("Group points into arm-configuration zones")
+        self.zoning.setChecked(True)
+        f.addRow(self.zoning)
+        self.areas = QCheckBox("Each stop's points one connected area")
+        self.areas.setChecked(True)
+        f.addRow(self.areas)
+        self.require_all = QCheckBox("Must reach every point")
+        f.addRow(self.require_all)
+        self.require_one = QCheckBox("Must keep one arm configuration per group")
+        f.addRow(self.require_one)
+        self.include_edges = QCheckBox("Include edge points in the optimization")
+        self.include_edges.setToolTip(
+            "Plans, checks the points between targets where stops meet, adds the ones not reached "
+            "as targets and plans again, so the plan must reach them too."
+        )
+        f.addRow(self.include_edges)
+        return window.advanced_only(self.adv)
+
     def request(self) -> PlanRequest:
-        return PlanRequest(preset=self.preset.currentData(), max_stations=self.max_stations.value())
+        req = PlanRequest(preset=self.preset.currentData(), max_stations=self.max_stations.value())
+        if self.w.advanced:
+            req.refine = self.refine.currentData()
+            req.objective = self.objective.currentData()
+            req.step_mm = self.step.value()
+            req.zoning = self.zoning.isChecked()
+            req.areas = self.areas.isChecked()
+            req.require_all = self.require_all.isChecked()
+            req.require_one_config = self.require_one.isChecked()
+            req.include_edges = self.include_edges.isChecked()
+        return req
 
     def run(self, block: bool = False) -> bool:
         doc = self.doc
@@ -280,6 +382,16 @@ class PlanPanel(QWidget):
             if doc.get("changer").tools:  # several end effectors (design 7.7)
                 return changer_job(doc, req, progress, cancelled)
             out = plan_with_z(doc, req, progress=progress, cancelled=cancelled)
+            if req.include_edges and out.plans and not cancelled():
+                from doc.plan import add_edge_targets, copy_with
+
+                sol, res = out.plans[0]
+                edge = edge_check(doc, sol, res, progress, cancelled)
+                if edge.gaps and not cancelled():
+                    t2 = add_edge_targets(doc, edge)
+                    out = plan_with_z(copy_with(doc, targets=t2), req, progress=progress, cancelled=cancelled)
+                    out.targets = t2
+                    out.note = f"{len(edge.gaps)} edge point(s) added as targets and planned with."
             if check_edges and out.plans and not cancelled():
                 sol, res = out.plans[0]
                 out.edge = edge_check(doc, sol, res, progress, cancelled)
@@ -334,10 +446,12 @@ class PlanPanel(QWidget):
             sols[0].breakdown = {**sols[0].breakdown, "edge gaps": float(len(edge.gaps))}
             self.edges[sols[0].key] = edge
         values: dict = {"results": sols}
+        if getattr(out, "targets", None) is not None:  # edge points included as targets
+            values["targets"] = out.targets
         z = sols[0].provenance.get("mount z") if sols[0].provenance else None
         if z is not None and abs(float(z) - current_z(doc)) > 1e-6:  # the best height becomes the cell's
             base, robot = apply_z(doc.get("axis"), doc.get("robot"), doc.get("system"), float(z))
-            values = {"axis": base, "robot": robot, "results": sols}
+            values = {**values, "axis": base, "robot": robot}
         for sol, res in out.plans:
             self.point_results[sol.key] = res
         self.w.undo_stack.push(
@@ -402,6 +516,8 @@ class PlanPanel(QWidget):
         """Another document: nothing of the shown plan stays in the view."""
         self._shown = None
         self._overlays()
+        self.show_base_map.setChecked(False)  # its scores belong to the old cell
+        self.w.view.show_floor_map()
 
     def follow(self, item: str) -> None:
         """Keep the shown plan's colours, coverage and ghosts in step with a changed ``item``."""
@@ -411,6 +527,44 @@ class PlanPanel(QWidget):
             self.show_plan(self._shown[0])  # colours and areas follow the new points / plans
         elif item in ("part", "robot", "axis", "tool", "system"):
             self._overlays()
+
+    def base_map(self, block: bool = False, step_m: float = 0.1) -> bool:
+        """Compute and draw the base placement map (worker thread unless ``block``)."""
+        from doc import heatmap as hm
+
+        doc = self.doc
+        reason = why_not(doc) if doc is not None else "Open a project first."
+        if reason:
+            self.w.say(reason)
+            return False
+        n = len(doc.get("targets").points)
+
+        def job(progress, cancelled):
+            return hm.base_votes(doc, step_m, progress=progress, cancelled=cancelled)
+
+        def draw(v):
+            if not self.show_base_map.isChecked():
+                self.show_base_map.blockSignals(True)
+                self.show_base_map.setChecked(True)
+                self.show_base_map.blockSignals(False)
+            self.w.view.show_floor_map(v.xs, v.ys, hm.vote_rgba(v, n), v.best())
+            self.w.say(hm.vote_text(v, n))
+
+        self.w.busy("Scoring base positions", 0.0)
+        if block:
+            try:
+                draw(job(lambda m, f: None, lambda: False))
+            finally:
+                self.w.idle()
+            return True
+        wk = _Worker(job)
+        wk.progress.connect(lambda m, f: self.w.busy(f"Base placement: {m}", f))
+        wk.finished_ok.connect(draw)
+        wk.failed.connect(lambda msg: self.w.say(f"Base placement failed: {msg}"))
+        wk.finished.connect(self.w.idle)
+        self._map_worker = wk
+        wk.start()
+        return True
 
     def _overlays(self) -> None:
         """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
@@ -425,8 +579,37 @@ class PlanPanel(QWidget):
             sol = sols[shown[0]]
             poses = stop_poses(doc, sol, self.point_results.get(sol.key))
             view.show_stops(poses, shown[1], self.show_markers.isChecked(), self.show_ghosts.isChecked())
+        if shown is not None and self.show_envelope.isChecked() and self.w.advanced:
+            from doc.safety import reach_spheres
+
+            view.show_envelope(reach_spheres(doc, sols[shown[0]]))
+        else:
+            view.show_envelope()
         if shown is None or not self.show_cov.isChecked() or doc.project.part is None:
             view.show_coverage(None)
+            return
+        what = self.score_by.currentData() if self.w.advanced else "stop"
+        if what != "stop":
+            from doc import heatmap as hm
+
+            sol = sols[shown[0]]
+            tol = getattr(self.tolerance, "result", None)
+            tol = tol if tol is not None and getattr(tol, "key", "") == sol.key else None
+            scores = hm.point_scores(self.point_results.get(sol.key) or {}, what, tol)
+            mesh, rgb = hm.part_colors(doc, scores, what)
+            view.show_coverage(mesh, rgb)
+            label, unit, lo, hi = hm.SCORES[what]
+            self.w.say(
+                f"{label}: red {lo:g} {unit} or less, green {hi:g} {unit} or more"
+                + (
+                    ""
+                    if scores
+                    else " (nothing to show: run the tolerance check first)"
+                    if what == "tolerance"
+                    else ""
+                )
+                + "."
+            )
             return
         from doc.coverage import face_colors
 

@@ -255,3 +255,36 @@ def test_clean_samples_render_once(win, monkeypatch):
     )
     p.go_to(clean[1])
     assert n[0] == 1  # one redraw per playback frame when nothing collides
+
+
+def test_advanced_mode(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QLabel, QMessageBox
+
+    from app.main_window import MainWindow
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.show()
+    try:
+        w.set_advanced(False)
+        lab = QLabel("expert")
+        w.plan.layout().addWidget(w.advanced_only(lab))
+        assert lab.isHidden() and not w.advanced_action.isChecked()
+        w.advanced_action.trigger()  # View > Advanced mode
+        assert w.advanced and not lab.isHidden()
+        w.set_advanced(False)
+        assert lab.isHidden()
+        w.set_advanced(True)
+    finally:
+        w.close()
+    w2 = MainWindow()  # the setting is remembered
+    qtbot.addWidget(w2)
+    try:
+        assert w2.advanced and w2.advanced_action.isChecked()
+        lab2 = QLabel("x")
+        w2.plan.layout().addWidget(w2.advanced_only(lab2))
+        assert not lab2.isHidden()
+        w2.set_advanced(False)
+    finally:
+        w2.close()

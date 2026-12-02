@@ -27,6 +27,8 @@ class PathSettings:
     spin_opt: bool = True
     smooth: bool = True
     pattern: str = "Zigzag"  # core.patterns.PATTERNS
+    timing: str = "topp"  # core.cycle_time: "topp" (time-optimal) or "trapezoid"
+    coordinated: bool = False  # core.coordinated: the rail / gantry moves while the arm works
 
 
 @dataclass
@@ -132,17 +134,32 @@ def _slow(doc, plan):
     return lambda sample: float(share_at(zones, (Tp @ sample.T_part_tcp)[:3, 3])[0])
 
 
-def cycle_of(doc, plan, times: list | None = None) -> dict:
+def cycle_of(doc, plan, times: list | None = None, timing: str | None = None) -> dict:
+    import dataclasses
+
     from core.cycle_time import path_time
     from doc.cycle import cycle_settings
 
+    cs = cycle_settings(doc)
+    if timing:
+        cs = dataclasses.replace(cs, timing=timing)
     vlim = doc.robot_model().model.velocityLimit
-    return path_time(plan, cycle_settings(doc), vlim, _slow(doc, plan), times)
+    return path_time(plan, cs, vlim, _slow(doc, plan), times)
 
 
 def _score(plan, cycle: dict) -> tuple:
     bad = sum(v for k, v in plan.counts().items() if k != "reconfigure")
     return (bad, round(float(cycle["total"]), 3))
+
+
+def user_frames_csv(doc, sol) -> tuple[str, str]:
+    """(CSV text, convention): robot base -> part frame per stop of ``sol`` in the robot's frame
+    convention (core.userframe: UR rotation vector, FANUC W P R, plus the rotation matrix)."""
+    from core.userframe import userframe_csv, userframe_rows
+
+    conv = doc.robot_model().spec.frame_convention
+    rows = userframe_rows(sol, doc.get("axis"), doc.T_world_base(), doc.T_world_part(), conv)
+    return userframe_csv(rows, conv), conv
 
 
 def build_paths(doc, sol, results, settings: PathSettings | None = None, progress=None, cancelled=None):
@@ -159,6 +176,12 @@ def build_paths(doc, sol, results, settings: PathSettings | None = None, progres
     reason = why_not_paths(doc, sol, results)
     if reason:
         raise ValueError(reason)
+    if settings.coordinated:
+        from core.coordinated import KINDS
+
+        b = doc.get("axis")
+        if b.mode != "movable" or b.carrier not in KINDS:
+            raise ValueError("Coordinated motion needs a rail or a gantry.")
     say = progress or (lambda f: None)
     robot = Robot(doc.robot_model().spec)
     checker = build_checker(doc, robot, sites(doc))
@@ -200,6 +223,30 @@ def build_paths(doc, sol, results, settings: PathSettings | None = None, progres
             check_moves(checker, p, cancelled=cancelled)
         return p
 
+    timing = settings.timing
+    if settings.coordinated:
+        from core.coordinated import trace_coordinated
+
+        plan = checked(
+            trace_coordinated(
+                checker,
+                mesh,
+                sol,
+                results,
+                pts,
+                doc.carrier(),
+                doc.T_world_part(),
+                step=step,
+                jump_deg=settings.jump_deg,
+                pattern=pattern,
+                home=home,
+                group_of=group_of,
+            )
+        )
+        blocked = blocked_stops(checker, home, plan.stations)
+        times: list = []
+        cycle = cycle_of(doc, plan, times, timing)
+        return PathOutcome(plan, cycle, times, home_q, home_note, sol.key, tkey, None, blocked)
     spin = None
     if settings.spin_opt:
         groups = {g.name: g for g in doc.get("targets").groups}
@@ -210,9 +257,11 @@ def build_paths(doc, sol, results, settings: PathSettings | None = None, progres
         spin, spin_used = None, False
     if spin is not None:
         alt = checked(trace(checker, mesh, sol, results, pts, poses, **kw, spin=spin))
-        better = _score(alt, cycle_of(doc, alt)) < _score(plan, cycle_of(doc, plan))
+        better = _score(alt, cycle_of(doc, alt, timing=timing)) < _score(
+            plan, cycle_of(doc, plan, timing=timing)
+        )
         plan, spin_used = (alt, True) if better else (plan, False)
     blocked = blocked_stops(checker, home, plan.stations)
     times: list = []
-    cycle = cycle_of(doc, plan, times)
+    cycle = cycle_of(doc, plan, times, timing)
     return PathOutcome(plan, cycle, times, home_q, home_note, sol.key, tkey, spin_used, blocked)

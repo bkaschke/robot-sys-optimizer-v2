@@ -43,6 +43,68 @@ needs.
 
 ## Placing and planning
 
+**Advanced mode** (View ▸ Advanced mode, Ctrl+Shift+A; remembered): shows the expert settings,
+marked below with *(advanced)*. With it off the panels show only what most jobs need.
+
+*Group tolerances* (Targets panel, *advanced*): per group, the spin about the tool axis (± degrees,
+or free), how far the tool may tilt from the normal, the standoff and the allowed TCPs.
+*Refine part mesh* (*advanced*): splits the part's triangles until no edge is longer than *Max edge
+length*; the shape stays, picking and brushes work on the finer mesh. Saved as
+`assets/parts/<name>_refined_<N>mm.stl`; the selections and points are kept (undo restores the old part).
+
+*Paths ▸ Advanced* (*advanced*): free tool spin, joint-path smoothing, point order (pattern or the
+shortest tour), moves between groups (direct or via home), timing (time-optimal or trapezoid), the
+joint jump limit, the lift between runs, and *Coordinated motion*: on a rail or gantry the carrier
+follows the tool while the arm works (one pass per face) instead of stop-and-go.
+
+*Export user frames...* (Paths panel): userframes.csv, one row per stop of the chosen plan, with the
+part frame in the robot base frame in the robot's own format (UR x y z rx ry rz; FANUC X Y Z W P R)
+plus the rotation matrix. Teach these as user frames; no built paths needed.
+
+*Collision geometry* (*advanced*; right-click the robot, tool, external axis or part in the model
+tree): how that body collides: auto (reduce large meshes), same as visual, reduced triangles, convex
+hull or a wrap (offset shell). Saved with the project; plans made before the change show out of date.
+
+*Builder*: *Open package...* loads a saved package folder to change it (contacts, collision settings
+and coordinate systems as saved). A STEP mesh part keeps its coordinate systems: *From coordinate
+system* ▸ *Add TCP here* puts a TCP exactly on one. *(advanced)* *Contact parts* per TCP (the parts
+allowed to touch the work), and *Collision geometry*: the package's mode, *Show collision shapes*
+(blue wireframe) and *Check* (names, stages, travel, meshes and their collision copies).
+
+*Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
+targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
+ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and
+the value used now. The best designs are listed with points reached, stops and cost, plus how
+many points each tried length reaches. Double-click a design (or *Use this design*) to give the
+tool that shape and take its plan — one undo step. *(advanced)*: shape search method (CMA-ES,
+Bayesian), objective (weighted cost or a Pareto front of trade-offs), whether the stops are
+re-planned after each shape step, number of shape evaluations. *Save to tool library...* keeps a
+tool (shape and ranges) for other projects.
+
+*Advanced planner settings* *(advanced, Plan panel)*: refinement method (CMA-ES, Bayesian TPE /
+Gaussian process, none); objective (weighted cost, a **Pareto front** of trade-off plans over stops,
+cycle time and clearance, or **robust**: plans scored by their worst case under part / stop
+tolerance); candidate grid spacing; arm-configuration zones; one connected area per stop; *Must
+reach every point*; *Must keep one arm configuration per group*; *Include edge points in the
+optimization* (plans, checks the points between targets where stops meet, adds the ones not reached
+as targets and plans again — the targets and plans change in one undo step). The cycle speeds and
+reduced-speed zones of the project are used by every plan.
+
+*Tolerance check of the shown plan* *(advanced, Plan panel)*: moves the part (± mm, ± °) and each
+stop (± mm) at random, *Samples* times, and reports how often every planned point is still reached
+and the weakest points (with the smallest offset at which each failed).
+
+*Show on the part* *(advanced)*: *Paint the part by* a score of the shown plan's points instead of
+the stop colours (clearance, manipulability, joint-limit margin, tolerance reach rate; red = poor,
+green = good), and *Base placement map*: the floor coloured by how many targets a robot standing
+there could reach (reachability map, no collisions), the best position marked blue.
+*Reach envelope at each stop* *(advanced)*: a see-through sphere per stop (robot reach plus the
+tool), a layout aid, not a safety assessment.
+
+*Stay-out and reduced-speed zones* (Setup panel): *Add box* makes a keep-out box (nothing may enter
+it); *Add speed zone* makes a yellow box where the robot moves at *Speed in the zone* % (it never
+blocks anything; a move ending inside takes 100 / speed % as long, and the cycle time counts it).
+
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first
 step, plans the best few with the chosen preset and lists them best first. The project changes only
@@ -53,6 +115,9 @@ These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+  *Import URDF...* (beside the robot list): a robot from a URDF folder or .zip with its meshes,
+  copied into the project (the flange is the end of the longest chain). It uses a numeric IK:
+  display, jogging and the reach check work; planning needs a built-in robot and says so.
   *Robot settings* (click to open): each joint's min / max and home in degrees (double-click a
   value; limits can only narrow the robot's own and must keep the home pose inside; *Robot
   defaults* puts them back) and the speeds the cycle time uses (joint speed / acceleration / jerk,
@@ -159,5 +224,7 @@ engine cannot shadow lines). The settings are kept for you, not per project.
 - **Plans marked out of date**: something they depend on changed; run the planner again.
 - **The portable copy does not start**: unzip it into a folder you can write to (not Program
   Files); the first start prepares the bundled Python once and takes about a minute.
-- **"Path too long" while unzipping** (error 0x80010135): unzip to a short folder such as `C:so`
-  (Extract All ▸ type `C:so`), or use 7-Zip. The zip's own paths are short (top folder `rso2`).
+- **"Path too long" while unzipping** (error 0x80010135): unzip to a short folder such as `C:
+so`
+  (Extract All ▸ type `C:
+so`), or use 7-Zip. The zip's own paths are short (top folder `rso2`).

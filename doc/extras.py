@@ -4,6 +4,8 @@ without them reads as the defaults."""
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -58,10 +60,27 @@ class CycleSpeeds(_Item):
     settle_s: float = Field(default=1.0, ge=0)  # per stop, before the arm starts
 
 
+class BodyGeom(_Item):
+    """How one body collides (core.collision_mesh.Geom): auto (reduce large meshes), the visual
+    mesh, reduced triangles, convex hull or a wrap (offset shell)."""
+
+    mode: Literal["auto", "visual", "reduce", "hull", "wrap"] = "auto"
+    faces: int = Field(default=4000, ge=50)  # target triangles (reduce, wrap, auto)
+    wrap_mm: float = Field(default=5.0, ge=0)
+
+
+class CollisionGeometry(_Item):
+    """Collision geometry per body: component ("robot", "tool", "carrier", "part") -> BodyGeom;
+    a body not listed uses auto."""
+
+    bodies: dict[str, BodyGeom] = Field(default_factory=dict)
+
+
 EXTRAS: dict[str, type[_Item]] = {
     "changer": ChangerSettings,
     "feedback": Feedback,
     "markers": MarkerSettings,
     "cycle": CycleSpeeds,
+    "collision": CollisionGeometry,
 }
 PLAN_INPUTS = ("changer", "feedback")  # extras a plan depends on
