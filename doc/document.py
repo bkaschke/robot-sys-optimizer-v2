@@ -30,6 +30,8 @@ from core.transforms import pose_to_matrix
 
 REPO = Path(__file__).resolve().parents[1]
 MESH_EXTS = (".stl", ".obj", ".ply")
+STEP_EXTS = (".step", ".stp")
+PART_EXTS = MESH_EXTS + STEP_EXTS
 UNIT_SCALE = {"m": 1.0, "mm": 1e-3, "in": 0.0254}
 
 # item -> Project field
@@ -155,11 +157,29 @@ class Document:
         r = self.project.robot
         return pose_to_matrix(r.base_pose) if r is not None else np.eye(4)
 
-    def part_mesh(self) -> trimesh.Trimesh:
+    def _part_geometry(self):
+        """(mesh in the part frame, B-rep face per triangle or None), cached by the part item."""
         part = self.project.part
         if part is None:
             raise ValueError("no part loaded")
-        return self._cached("part_mesh", "part", lambda: load_mesh(self.resolve(part.mesh), part.units))
+
+        def make():
+            path = self.resolve(part.mesh)
+            if path.suffix.lower() in STEP_EXTS:  # B-rep faces kept (design 6.5); always mm
+                from core.step_faces import load_step
+
+                sm = load_step(path)
+                return sm.mesh, sm.face_of
+            return load_mesh(path, part.units), None
+
+        return self._cached("part_geometry", "part", make)
+
+    def part_mesh(self) -> trimesh.Trimesh:
+        return self._part_geometry()[0]
+
+    def part_faces(self) -> np.ndarray | None:
+        """B-rep face index per triangle of ``part_mesh`` (STEP parts), else None."""
+        return self._part_geometry()[1]
 
     def robot_model(self):
         """``core.robot.Robot`` of the robot item (registry name or URDF; saved joint limits)."""
