@@ -73,12 +73,14 @@ class Document:
         project: schema.Project,
         folder: Path | None = None,
         study_inputs: dict[str, dict[str, str]] | None = None,
-        frozen_groups: list[str] | None = None,
+        features: dict | None = None,
     ):
         self.project = project
         self.folder = Path(folder) if folder is not None else None
         self.study_inputs: dict[str, dict[str, str]] = dict(study_inputs or {})
-        self.frozen_groups: list[str] = list(frozen_groups or [])
+        self._features: dict = {}
+        if features:
+            self._features = self._check_features(features)
         self.revision = 0
         self.listeners: list[Callable[[str], None]] = []
         self._cache: dict[str, tuple[str, object]] = {}
@@ -86,21 +88,42 @@ class Document:
     # --- items ------------------------------------------------------------------------------
 
     def get(self, item: str):
+        if item == "features":
+            return dict(self._features)
         return getattr(self.project, FIELDS[item])
 
     def set(self, item: str, value) -> None:
         """Replace an item. The whole project is validated with the new value first: an invalid one
-        raises ``ValueError`` (pydantic's ValidationError) and changes nothing."""
-        data = self.project.model_dump(mode="json")
-        data[FIELDS[item]] = _dump(value)
-        project = schema.Project.model_validate(data)  # raises before anything changes
-        self.project = project
+        raises ``ValueError`` (pydantic's ValidationError) and changes nothing. ``"features"`` (the
+        target groups' generators, ``doc.targets``) is kept beside the project, not in it."""
+        if item == "features":
+            self._features = self._check_features(value)
+        else:
+            data = self.project.model_dump(mode="json")
+            data[FIELDS[item]] = _dump(value)
+            self.project = schema.Project.model_validate(data)  # raises before anything changes
         self.revision += 1
         for fn in list(self.listeners):
             fn(item)
 
+    @staticmethod
+    def _check_features(value) -> dict:
+        from doc.targets import GroupFeature
+
+        return {str(k): GroupFeature.model_validate(v) for k, v in dict(value).items()}
+
+    @property
+    def frozen_groups(self) -> list[str]:
+        """Target groups without a generator: their points are kept as they are (v1, CSV)."""
+        return [g.name for g in self.project.targets.groups if g.name not in self._features]
+
     def item_hash(self, item: str) -> str:
-        text = json.dumps(_dump(self.get(item)), sort_keys=True, separators=(",", ":"))
+        value = self.get(item)
+        if item == "features":
+            value = {k: v.model_dump(mode="json") for k, v in value.items()}
+        else:
+            value = _dump(value)
+        text = json.dumps(value, sort_keys=True, separators=(",", ":"))
         return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
     # --- studies ----------------------------------------------------------------------------

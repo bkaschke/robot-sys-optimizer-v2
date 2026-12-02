@@ -28,3 +28,31 @@ class SetItem:
             return False
         self.new = other.new
         return True
+
+
+class SetItems:
+    """Several items changed as one undo step (e.g. a target group's points and its feature)."""
+
+    def __init__(self, doc: Document, values: dict, text: str, merge: str | None = None):
+        self.doc, self.text, self.merge_key = doc, text, merge
+        self.items = tuple(values)
+        self.old = {k: doc.get(k) for k in self.items}
+        self.new = dict(values)
+
+    def redo(self) -> None:
+        for k in self.items:
+            self.doc.set(k, self.new[k])
+
+    def undo(self) -> None:
+        for k in reversed(self.items):
+            self.doc.set(k, self.old[k])
+
+    def merge(self, other) -> bool:
+        if (
+            self.merge_key is None
+            or getattr(other, "merge_key", None) != self.merge_key
+            or getattr(other, "items", None) != self.items
+        ):
+            return False
+        self.new = dict(other.new)
+        return True

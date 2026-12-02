@@ -3,11 +3,12 @@
 A project is a folder: ``project.json`` (inputs, ``core.schema``), ``state.json`` (plans, work
 state; v1 v14) and ``assets/`` (meshes copied into the project). v2 adds ``rso2.json``:
 
-    {"format": "rso2", "version": 1, "studies": {plan key: {item: hash}}, "frozen_groups": [...]}
+    {"format": "rso2", "version": 1, "studies": {plan key: {item: hash}},
+     "features": {group: doc.targets.GroupFeature}}
 
-A folder without it is a v1 project: its target groups become *frozen* (their points are kept as
-they are; v1 stored no generator settings to regenerate them from) and its plans have no recorded
-inputs, so they show as "from v1, re-run" (design 11).
+A folder without it is a v1 project: its target groups are *frozen* (no feature: v1 stored no
+generator settings to regenerate them from, so the points are kept as they are) and its plans have
+no recorded inputs, so they show as "from v1, re-run" (design 11).
 """
 
 from __future__ import annotations
@@ -43,10 +44,13 @@ def open_project(folder: Path) -> Document:
             meta = json.loads(side.read_text(encoding="utf-8"))
         except ValueError as e:
             raise ProjectError(f"{folder.name}/{SIDECAR} cannot be read: {e}") from e
-        studies, frozen = meta.get("studies", {}), meta.get("frozen_groups", [])
+        studies, features = meta.get("studies", {}), meta.get("features", {})
     else:  # v1 project
-        studies, frozen = {}, [g.name for g in project.targets.groups]
-    doc = Document(project, folder, studies, frozen)
+        studies, features = {}, {}
+    try:
+        doc = Document(project, folder, studies, features)
+    except ValueError as e:
+        raise ProjectError(f"{folder.name}/{SIDECAR}: bad target group settings: {e}") from e
     if project.part is not None:
         try:
             doc.part_mesh()  # fail now, not on first draw, if the mesh is missing or broken
@@ -82,7 +86,7 @@ def save_project(doc: Document, folder: Path | None = None) -> Path:
         "format": FORMAT,
         "version": VERSION,
         "studies": doc.study_inputs,
-        "frozen_groups": doc.frozen_groups,
+        "features": {k: v.model_dump(mode="json") for k, v in doc.get("features").items()},
     }
     _write_atomic(dest / SIDECAR, json.dumps(meta, indent=2) + "\n")
     doc.folder = dest
