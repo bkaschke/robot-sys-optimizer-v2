@@ -82,23 +82,31 @@ def optimize_tool(
     site_obj = sites(doc)
     k = 1 if site_obj is None else int(req.max_stations or doc.get("optimizer").max_stations)
     weights = doc.get("optimizer").weights
-    r = run(
-        Robot(doc.robot_model().spec),
-        ee,
-        doc.resolve(ee.urdf) if ee.urdf else None,
-        doc.part_mesh(),
-        doc.T_world_part().copy(),
-        doc.T_world_base().copy(),
-        world_targets(doc),
-        part_footprint(doc),
-        weights,
-        k,
-        st=st,
-        progress=progress,
-        cancelled=cancelled,
-        sites=site_obj,
-        obstacles=scene_entries(obstacles(doc)),
-    )
+    from core import collision_config as cc
+    from doc.plan import collision_config
+
+    before = cc.current()
+    cc.use(collision_config(doc))  # the project's geometry per body (opt.tool_eval reads current())
+    try:
+        r = run(
+            Robot(doc.robot_model().spec),
+            ee,
+            doc.resolve(ee.urdf) if ee.urdf else None,
+            doc.part_mesh(),
+            doc.T_world_part().copy(),
+            doc.T_world_base().copy(),
+            world_targets(doc),
+            part_footprint(doc),
+            weights,
+            k,
+            st=st,
+            progress=progress,
+            cancelled=cancelled,
+            sites=site_obj,
+            obstacles=scene_entries(obstacles(doc)),
+        )
+    finally:
+        cc.use(before)
     prov = stamp({"shape": st.shape_method, "loop": st.loop, "objective": st.objective}, st, weights)
     for d in r.designs:
         d.solution.provenance = {**prov, **(d.solution.provenance or {})}

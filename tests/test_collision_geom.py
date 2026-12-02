@@ -30,6 +30,31 @@ def test_setting_saved_and_used(tmp_path):
         BodyGeom(mode="nonsense")
 
 
+def test_tool_optimizer_uses_project_geometry(monkeypatch):
+    import opt.tool_geometry as tg
+    from core import collision_config as cc
+    from doc.extras import BodyGeom, CollisionGeometry
+    from doc.files import open_project
+    from doc.tool_opt import optimize_tool
+
+    d = open_project(ROOT / "examples" / "rail_long_part")
+    d.set("collision", CollisionGeometry(bodies={"tool": BodyGeom(mode="hull")}))
+    seen = {}
+
+    class Done(Exception):
+        pass
+
+    def fake(*a, **k):
+        seen["geom"] = dict(cc.current().geom)
+        raise Done
+
+    monkeypatch.setattr(tg, "optimize_tool", fake)
+    with pytest.raises(Done):
+        optimize_tool(d)
+    assert seen["geom"]["tool"].mode == "hull"
+    assert "tool" not in cc.current().geom  # restored afterwards
+
+
 @pytest.mark.gui
 def test_tree_menu_sets_geometry(qtbot, monkeypatch, tmp_path):
     from PySide6.QtWidgets import QMessageBox
