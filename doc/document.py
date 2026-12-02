@@ -49,6 +49,8 @@ ITEMS: tuple[str, ...] = tuple(FIELDS)
 STUDY_INPUTS: tuple[str, ...] = (
     *(i for i in ITEMS if i != "results"),
     "system",
+    "changer",
+    "feedback",
 )  # a study depends on every item (finer dependencies later)
 
 
@@ -79,6 +81,7 @@ class Document:
         study_inputs: dict[str, dict[str, str]] | None = None,
         features: dict | None = None,
         system=None,
+        extras: dict | None = None,
     ):
         self.project = project
         self.folder = Path(folder) if folder is not None else None
@@ -87,6 +90,7 @@ class Document:
         if features:
             self._features = self._check_features(features)
         self._system = None if system is None else self._check_system(system)
+        self._extras = {k: self._check_extra(k, v) for k, v in (extras or {}).items()}
         self.revision = 0
         self.listeners: list[Callable[[str], None]] = []
         self._cache: dict[str, tuple[str, object]] = {}
@@ -96,6 +100,8 @@ class Document:
     def get(self, item: str):
         if item == "features":
             return dict(self._features)
+        if item in _extras():
+            return self._extras.get(item) or _extras()[item]()
         if item == "system":
             from doc.system import infer_settings
 
@@ -110,6 +116,8 @@ class Document:
             self._features = self._check_features(value)
         elif item == "system":
             self._system = self._check_system(value)
+        elif item in _extras():
+            self._extras[item] = self._check_extra(item, value)
         else:
             data = self.project.model_dump(mode="json")
             data[FIELDS[item]] = _dump(value)
@@ -127,6 +135,8 @@ class Document:
                 self._check_features(value)
             elif item == "system":
                 self._check_system(value)
+            elif item in _extras():
+                self._check_extra(item, value)
             else:
                 data[FIELDS[item]] = _dump(value)
         schema.Project.model_validate(data)
@@ -136,6 +146,11 @@ class Document:
         from doc.targets import GroupFeature
 
         return {str(k): GroupFeature.model_validate(v) for k, v in dict(value).items()}
+
+    @staticmethod
+    def _check_extra(item: str, value):
+        cls = _extras()[item]
+        return cls.model_validate(value.model_dump() if hasattr(value, "model_dump") else value)
 
     @staticmethod
     def _check_system(value):
@@ -154,7 +169,7 @@ class Document:
         value = self.get(item)
         if item == "features":
             value = {k: v.model_dump(mode="json") for k, v in value.items()}
-        elif item == "system":
+        elif item == "system" or item in _extras():
             value = value.model_dump(mode="json")
         else:
             value = _dump(value)
@@ -179,7 +194,7 @@ class Document:
         rec = self.study_inputs.get(key)
         if rec is None:
             return ["v1"]
-        return [i for i in STUDY_INPUTS if rec.get(i) != self.item_hash(i)]
+        return [i for i in STUDY_INPUTS if rec.get(i, _default_hash(i)) != self.item_hash(i)]
 
     # --- files ------------------------------------------------------------------------------
 
@@ -297,3 +312,17 @@ class Document:
 
             return DiffDriveCarrier(self.project.base, self.T_world_base(), resolve=self.resolve)
         return Carrier(self.project.base, self.T_world_base(), resolve=self.resolve)
+
+
+def _extras() -> dict:
+    from doc.extras import EXTRAS
+
+    return EXTRAS
+
+
+def _default_hash(item: str) -> str | None:
+    """Hash of an extra item at its default (a study recorded before the item existed used it)."""
+    if item not in _extras():
+        return None
+    text = json.dumps(_extras()[item]().model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
