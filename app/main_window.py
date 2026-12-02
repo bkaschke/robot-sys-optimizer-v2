@@ -117,6 +117,15 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Builder"], self.docks["Studies"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
+        from PySide6.QtWidgets import QProgressBar
+
+        self.busy_label = QLabel()
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setFixedWidth(220)
+        self.busy_bar.setTextVisible(False)
+        self.statusBar().addPermanentWidget(self.busy_label)
+        self.statusBar().addPermanentWidget(self.busy_bar)
+        self.idle()
         self.walk = Walkthrough(self)
         self._menus()
         name, gs = load_settings()
@@ -206,6 +215,24 @@ class MainWindow(QMainWindow):
         self.addToolBar(tb)
         self.toolbar = tb
 
+    def busy(self, text: str, frac: float | None = None, paint: bool = False) -> None:
+        """The loading bar at the bottom right: what is loading and how far (None: unknown).
+        ``paint``: draw it now (before work that blocks the window)."""
+        self.busy_label.setText(text)
+        if frac is None:
+            self.busy_bar.setRange(0, 0)
+        else:
+            self.busy_bar.setRange(0, 1000)
+            self.busy_bar.setValue(int(1000 * max(0.0, min(1.0, frac))))
+        self.busy_label.show()
+        self.busy_bar.show()
+        if paint:
+            self.statusBar().repaint()
+
+    def idle(self) -> None:
+        self.busy_label.hide()
+        self.busy_bar.hide()
+
     def set_dark(self, on: bool, save: bool = True) -> None:
         from app import theme
 
@@ -271,12 +298,17 @@ class MainWindow(QMainWindow):
         document as it is and says why."""
         if not self.maybe_save():
             return False
+        self.busy(f"Opening {Path(folder).name}...", paint=True)
         try:
-            doc = open_project(Path(folder))
-        except ProjectError as e:
-            QMessageBox.warning(self, "Cannot open the project", str(e))
-            return False
-        self.set_document(doc)
+            try:
+                doc = open_project(Path(folder))
+            except ProjectError as e:
+                self.idle()
+                QMessageBox.warning(self, "Cannot open the project", str(e))
+                return False
+            self.set_document(doc)
+        finally:
+            self.idle()
         self.is_example = Path(folder).resolve().parent == EXAMPLES.resolve()
         self._title()
         return True
@@ -397,11 +429,15 @@ class MainWindow(QMainWindow):
         are dropped (their triangle selections belong to the old mesh)."""
         if self.doc is None:
             self.new_document()
+        self.busy(f"Importing {Path(path).name}...", paint=True)
         try:
             part = import_part(self.doc, Path(path))
         except ProjectError as e:
+            self.idle()
             QMessageBox.warning(self, "Cannot import the part", str(e))
             return False
+        finally:
+            self.idle()
         old = self.doc.project.part
         if old is not None:
             part = part.model_copy(update={"pose": old.pose})  # a new revision sits where the old one did

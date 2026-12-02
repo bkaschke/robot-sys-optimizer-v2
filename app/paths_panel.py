@@ -172,6 +172,7 @@ class PathsPanel(QWidget):
             return build_paths(part, sol, res, settings, lambda f: progress("building paths", f), cancelled)
 
         self.pause()
+        self.w.busy("Building paths...", 0.0, paint=True)
         if block:
             self._finished(job(self._progress, lambda: False))
             return True
@@ -193,11 +194,13 @@ class PathsPanel(QWidget):
     def _progress(self, msg: str, f: float) -> None:
         self.bar.setValue(int(1000 * max(0.0, min(1.0, f))))
         self.status.setText(f"{msg} {100 * f:.0f} %")
+        self.w.busy(f"Building paths: {msg}", f)
 
     def _done(self) -> None:
         self.build_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self._worker = None
+        self.w.idle()
 
     def _failed(self, msg: str) -> None:
         self._done()

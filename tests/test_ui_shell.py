@@ -141,3 +141,35 @@ def test_view_cube_click_does_not_reach_pick_tools(win, qtbot):
     p = win.view.plotter
     d = np.subtract(p.camera.focal_point, p.camera.position)
     assert np.allclose(d / np.linalg.norm(d), (0, 1, 0), atol=1e-6)  # turned to the front
+
+
+def test_loading_bar(win, monkeypatch):
+    win.busy("Planning", 0.3)
+    assert win.busy_label.isVisible() and win.busy_bar.isVisible()
+    assert "Planning" in win.busy_label.text() and win.busy_bar.value() == 300
+    win.busy("Opening")
+    assert win.busy_bar.minimum() == win.busy_bar.maximum() == 0  # busy, no fraction known
+    win.idle()
+    assert not win.busy_label.isVisible() and not win.busy_bar.isVisible()
+
+    seen = []
+    real = win.busy
+    monkeypatch.setattr(win, "busy", lambda text, frac=None, **k: (seen.append(text), real(text, frac, **k)))
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    assert any(s.startswith("Opening") for s in seen) and not win.busy_bar.isVisible()
+    p = win.plan
+    p.preset.setCurrentIndex(p.preset.findData("quick"))
+    assert p.run(block=True)
+    assert any(s.startswith("Planning") for s in seen) and not win.busy_bar.isVisible()
+    assert win.paths.build(block=True)
+    assert any(s.startswith("Building paths") for s in seen) and not win.busy_bar.isVisible()
+
+
+def test_loading_bar_ends_on_failure(win):
+    win.plan._progress("searching", 0.5)  # noqa: SLF001
+    assert win.busy_bar.isVisible()
+    win.plan._failed("boom")  # noqa: SLF001
+    assert not win.busy_bar.isVisible()
+    win.paths._progress("building paths", 0.5)  # noqa: SLF001
+    win.paths._failed("Cancelled")  # noqa: SLF001
+    assert not win.busy_bar.isVisible()

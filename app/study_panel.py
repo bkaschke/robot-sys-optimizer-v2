@@ -296,6 +296,7 @@ class StudyPanel(QWidget):
         self.bar.setRange(0, len(st.runs(spec)))
         self.bar.setValue(0)
         self.status.setText("Starting the runs...")
+        self.w.busy("Study: starting the runs...", 0.0, paint=True)
         self._runner.start()
         if block:
             from PySide6.QtWidgets import QApplication
@@ -312,6 +313,7 @@ class StudyPanel(QWidget):
 
     def _progress(self, done: int, n: int, row: dict) -> None:
         self.bar.setValue(done)
+        self.w.busy(f"Study: {done} of {n} runs", done / max(n, 1))
         what = row["error"] or f"{row['reached']}/{row['total']} reached"
         self.status.setText(f"{done} of {n}: {Path(row['part']).name}, {row['tool']}, {row['axis']}: {what}")
 
@@ -322,6 +324,7 @@ class StudyPanel(QWidget):
         self.run_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
         self.bar.setVisible(False)
+        self.w.idle()
 
     def _finished(self, rows: list[dict]) -> None:
         self._done()

@@ -239,9 +239,12 @@ class QuotePanel(QWidget):
             out_dir = Path(d)
         doc = self.w.doc
         sol = doc.get("results")[0]
-        html, pdf, msg = export_report(
-            doc, sol, self.w.plan.point_results.get(sol.key), out_dir, self._screenshot()
-        )
+        shot = self._screenshot()
+        self.w.busy("Writing the report (HTML and PDF)...", paint=True)
+        try:
+            html, pdf, msg = export_report(doc, sol, self.w.plan.point_results.get(sol.key), out_dir, shot)
+        finally:
+            self.w.idle()
         self.reported = True
         self.refresh()
         self.w.say(msg)
