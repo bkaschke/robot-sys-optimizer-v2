@@ -25,10 +25,27 @@ from PySide6.QtWidgets import (
 
 from app.undo import QtCommand
 from doc.colors import UNREACHED, station_colors
-from doc.commands import SetItems
+from doc.commands import SetItem, SetItems
 from doc.plan import LABELS, PRESETS, PlanRequest, edge_check, why_not
 from doc.plan_fixed import current_z, plan_with_z, z_values
 from doc.system import apply_z
+
+# cost weights (core.schema.Weights): label, what a higher value does
+COSTS = {
+    "unreached": ("Unreached point", "Penalty per point not reached; keep it far above the others."),
+    "stations": ("Extra stop", "Cost per stop: higher gives fewer stops, each covering more."),
+    "travel": ("Carrier travel", "Per metre the carrier moves between stops: higher keeps stops close."),
+    "L": ("Tool length", "Per metre of tool extension (tool sizing): higher prefers a shorter tool."),
+    "manip": ("Poor dexterity", "Penalty for poses near singularities: higher keeps the arm well inside."),
+    "clearance": ("Small clearance", "Penalty for poses close to collisions: higher keeps more room."),
+    "limits": ("Near joint limits", "Penalty for joints close to their limits."),
+    "standoff": ("Carrier too close", "Penalty when the carrier is nearer the part than preferred."),
+    "group": ("Arm configuration change", "Per extra arm configuration (elbow / wrist flip) at a stop."),
+    "motion": ("Joint motion", "Mean largest joint move between neighbouring points: smoother paths."),
+    "wrist_flip": ("Wrist flip", "Per wrist jump over 180 deg inside one configuration."),
+    "cycle": ("Cycle time", "Per minute of estimated cycle time (0: time not counted)."),
+    "wrap": ("Joint 6 wrap", "Per 90 deg the last joint turns beyond its limit (cable wrap)."),
+}
 
 
 class _Worker(QThread):
@@ -106,12 +123,83 @@ class PlanPanel(QWidget):
         self.status.setWordWrap(True)
         f.addRow(self.status)
         lay.addWidget(g)
+        self._costs_box(lay)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.itemSelectionChanged.connect(self._selected)
         lay.addWidget(self.table, 1)
+
+    def _costs_box(self, lay) -> None:
+        from PySide6.QtWidgets import QDoubleSpinBox, QToolButton, QWidget
+
+        from core.schema import Weights
+
+        self.costs_btn = QToolButton()
+        self.costs_btn.setText("Costs (what the planner trades off)")
+        self.costs_btn.setCheckable(True)
+        self.costs_btn.setToolButtonStyle(self.costs_btn.toolButtonStyle().ToolButtonTextBesideIcon)
+        lay.addWidget(self.costs_btn)
+        box = QWidget()
+        f = QFormLayout(box)
+        self.costs: dict = {}
+        for name in Weights.model_fields:
+            label, tip = COSTS.get(name, (name, name))
+            s = QDoubleSpinBox()
+            s.setRange(0.0, 100000.0)
+            s.setDecimals(2)
+            s.setSingleStep(0.1)
+            s.setKeyboardTracking(False)
+            s.setToolTip(tip)
+            s.valueChanged.connect(lambda v, n=name: None if self._loading_costs else self.set_weight(n, v))
+            f.addRow(label, s)
+            self.costs[name] = s
+        b = QPushButton("Reset to defaults")
+        b.clicked.connect(self.reset_weights)
+        f.addRow(b)
+        box.setVisible(False)
+        self.costs_btn.toggled.connect(box.setVisible)
+        self.costs_box = box
+        lay.addWidget(box)
+        self._loading_costs = False
+
+    def _load_costs(self) -> None:
+        w = self.doc.get("optimizer").weights
+        self._loading_costs = True
+        try:
+            for k, s in self.costs.items():
+                s.setValue(float(getattr(w, k)))
+        finally:
+            self._loading_costs = False
+
+    def _push_weights(self, weights, text: str) -> bool:
+        doc = self.doc
+        if doc is None:
+            return False
+        opt = doc.get("optimizer")
+        if weights == opt.weights:
+            return False
+        new = opt.model_copy(update={"weights": weights})
+        try:
+            doc.validate({"optimizer": new})
+        except ValueError as e:
+            self.w.say(f"Not changed: {e}")
+            self._load_costs()
+            return False
+        self.w.undo_stack.push(QtCommand(SetItem(doc, "optimizer", new, text)))
+        return True
+
+    def set_weight(self, name: str, value: float) -> bool:
+        """One cost weight (one undo step); plans made before are then out of date."""
+        w = self.doc.get("optimizer").weights
+        label = COSTS.get(name, (name,))[0]
+        return self._push_weights(w.model_copy(update={name: float(value)}), f"Cost: {label} {value:g}")
+
+    def reset_weights(self) -> bool:
+        from core.schema import Weights
+
+        return self._push_weights(Weights(), "Costs: defaults")
 
     @property
     def doc(self):
@@ -122,6 +210,7 @@ class PlanPanel(QWidget):
         if doc is None:
             return
         self.max_stations.setValue(doc.get("optimizer").max_stations)
+        self._load_costs()
         zs = z_values(doc)
         self.z_note.setText(
             f"Mount height searched over {len(zs)} levels, {zs[0] * 1000:.0f} to {zs[-1] * 1000:.0f} mm."
