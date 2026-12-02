@@ -19,6 +19,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from core.carrier import Carrier
 from core.schema import Base, CarrierJoints, Pose, Primitive, Standoffs
 
 SYSTEMS = ("static", "pedestal", "rail", "floor_xy", "gantry", "mobile", "mobile_lift")
@@ -368,3 +369,56 @@ def set_when(s: SystemSettings, name: str, when: str) -> SystemSettings:
             raise ValueError("a lift moves per station (separate) or during motion (integrated)")
         return s.model_copy(update={"lift": "integrated" if when == "motion" else "separate"})
     return s.model_copy(update={"when": {**s.when, name: when}})
+
+
+# --- fixed DOFs, drive -------------------------------------------------------------------------
+
+
+def apply_z(base: Base, robot, s: SystemSettings, z: float):
+    """(base, robot) with the mount at height ``z`` (m): a fixed base's robot z (a pedestal of that
+    height under it); a carrier's ``T_mount`` z, the robot re-seated on the carriage."""
+    from core.transforms import matrix_to_pose, pose_to_matrix
+
+    z = float(z)
+    if s.kind in MOBILE:
+        raise ValueError("a mobile base has no mount height to choose (a lift raises the arm)")
+    if base.mode != "movable":
+        if s.kind == "pedestal":
+            base = make_base("pedestal", height=z)
+        if robot is not None:
+            x, y, _ = robot.base_pose.xyz
+            robot = robot.model_copy(
+                update={"base_pose": robot.base_pose.model_copy(update={"xyz": (x, y, z)})}
+            )
+        return base, robot
+    old = Carrier(base)
+    mount = base.T_mount.model_copy(update={"xyz": (*base.T_mount.xyz[:2], z)})
+    new_base = base.model_copy(update={"T_mount": mount})
+    if robot is not None:
+        v = old.clip(old.values_for_base(pose_to_matrix(robot.base_pose)))
+        robot = robot.model_copy(update={"base_pose": matrix_to_pose(Carrier(new_base).T_world_base(v))})
+    return new_base, robot
+
+
+TURN_M_PER_RAD = 0.3  # a differential-drive base: one radian of turning costs as much as 0.3 m of driving
+
+
+def _wrap(a: float) -> float:
+    return float((a + np.pi) % (2 * np.pi) - np.pi)
+
+
+class DiffDriveCarrier(Carrier):
+    """A differential-drive mobile base: between stops it turns, drives straight (forward or
+    backward), turns (design 6.8a); reach at a stop is the same as an omni base."""
+
+    def travel(self, a: dict, b: dict) -> float:
+        d = float(np.hypot(b["x"] - a["x"], b["y"] - a["y"]))
+        if d < 1e-9:
+            turn = abs(_wrap(b["yaw"] - a["yaw"]))
+        else:
+            h = float(np.arctan2(b["y"] - a["y"], b["x"] - a["x"]))
+            turn = min(abs(_wrap(hh - a["yaw"])) + abs(_wrap(b["yaw"] - hh)) for hh in (h, h + np.pi))
+        out = d + TURN_M_PER_RAD * turn
+        if "lift" in a and "lift" in b:
+            out = max(out, abs(a["lift"] - b["lift"]))
+        return out

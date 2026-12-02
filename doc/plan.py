@@ -49,6 +49,7 @@ class PlanOutcome:
     plans: list = field(default_factory=list)  # [(Solution, {point id: PointResult})], best first
     status: str = ""
     seconds: float = 0.0
+    costs: dict = field(default_factory=dict)  # mount height -> quick cost (doc.plan_fixed)
 
 
 def why_not(doc) -> str | None:
@@ -354,3 +355,34 @@ def _rules(req, rmap, checker, base_st, args, site_obj, say, cancelled):
         else f"No plan meets every rule. Closest: {sol.label} ({'; '.join(sol.violations)})."
     )
     return [(sol, results)], status
+
+
+def edge_check(doc, sol, results: dict, progress=None, cancelled=None, workers: int = 1):
+    """Dense reach check of a plan where its stops and zones meet (v1 *Check edge points*):
+    ``core.edge_check.EdgeResult`` (gaps = edge points no stop reaches)."""
+    from core import edge_check as ec
+    from core import targets as tg
+    from core.export import station_pose
+    from core.robot import Robot
+
+    say = progress or (lambda msg, f: None)
+    robot = Robot(doc.robot_model().spec)
+    ids, P, N, _ = tg.as_arrays(doc.get("targets"))
+    stop_of, zone_of, low = ec.plan_maps(sol, results)
+    h = ec.spacing_of(P)
+    say("placing edge points", 0.0)
+    pts = ec.edge_points(doc.part_mesh(), ids, P, N, stop_of, zone_of, low, spacing=h)
+    checker = build_checker(doc, robot, sites(doc), workers, say)
+    t = world_targets(doc)
+    group = {int(pid): g for pid, g in zip(t.ids, t.groups, strict=True)}
+    T_stops = [station_pose(doc.get("axis"), st, doc.T_world_base()) for st in sol.stations]
+    gaps = ec.check_edges(
+        checker,
+        pts,
+        T_stops,
+        lambda pid: group[int(pid)],
+        cancelled,
+        lambda f: say(f"checking {len(pts)} edge points", f),
+        pool=checker.pool,
+    )
+    return ec.EdgeResult(sol.label, pts, gaps, h, key=sol.key)

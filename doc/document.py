@@ -43,9 +43,13 @@ FIELDS = {
     "axis": "base",
     "stayouts": "stayouts",
     "optimizer": "optimizer",
+    "results": "results",  # plans (studies); not an input of other studies
 }
 ITEMS: tuple[str, ...] = tuple(FIELDS)
-STUDY_INPUTS: tuple[str, ...] = (*ITEMS, "system")  # a study depends on every item (finer dependencies later)
+STUDY_INPUTS: tuple[str, ...] = (
+    *(i for i in ITEMS if i != "results"),
+    "system",
+)  # a study depends on every item (finer dependencies later)
 
 
 def _dump(value) -> object:
@@ -287,4 +291,9 @@ class Document:
         """``core.carrier.Carrier`` of the external axis (mesh bodies resolved like other assets)."""
         from core.carrier import Carrier
 
+        s = self.get("system")
+        if s.drive == "diff" and self.project.base.carrier == "mobile":
+            from doc.system import DiffDriveCarrier
+
+            return DiffDriveCarrier(self.project.base, self.T_world_base(), resolve=self.resolve)
         return Carrier(self.project.base, self.T_world_base(), resolve=self.resolve)
