@@ -25,9 +25,14 @@ from PySide6.QtWidgets import (
 
 from app.graphics import PRESETS, load_settings, save_settings
 from app.model_tree import ModelTree
+from app.pick_tools import MODES, PickTools
 from app.properties import PropertiesPanel
+from app.undo import QtCommand
 from app.viewport import Viewport
-from doc.files import ProjectError, open_project, save_project
+from core.schema import Project
+from doc.commands import SetItems
+from doc.document import Document
+from doc.files import ProjectError, import_part, open_project, save_project
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -56,6 +61,7 @@ class MainWindow(QMainWindow):
         self.resize(1500, 900)
 
         self.view = Viewport(self)
+        self.tools = PickTools(self.view, self.add_point, self.delete_points, self.say)
         self.tree = ModelTree()
         self.props = PropertiesPanel(self.undo_stack)
         self.tree.item_selected.connect(self.props.show_item)
@@ -105,7 +111,9 @@ class MainWindow(QMainWindow):
     def _menus(self) -> None:
         mb = self.menuBar()
         f = mb.addMenu("&File")
+        self._act(f, "&New project", self.new_document, QKeySequence.StandardKey.New)
         self._act(f, "&Open project...", self.open_dialog, QKeySequence.StandardKey.Open)
+        self._act(f, "&Import part (STEP / STL)...", self.import_dialog, "Ctrl+I")
         ex = f.addMenu("Open &example")
         for p in examples():
             self._act(ex, p.name.replace("_", " "), lambda _=False, p=p: self.open_folder(p))
@@ -132,11 +140,27 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             self.preset_group.addAction(a)
         self.toolbars: dict[str, QToolBar] = {}
+        e.addSeparator()
+        self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
+        self._act(e, "&Clear the selection", lambda: self.tools.clear(), "Esc")
+        self.mode_group = QActionGroup(self)
+        self.mode_actions = {}
+        for mode in MODES:
+            a = QAction(mode, self)
+            a.setCheckable(True)
+            a.setStatusTip(f"Mouse tool: {mode}")
+            a.triggered.connect(lambda _=False, m=mode: self.set_tool_mode(m))
+            self.mode_group.addAction(a)
+            self.mode_actions[mode] = a
+        self.mode_actions["Orbit"].setChecked(True)
         for ws in WORKSPACES:
             tb = QToolBar(ws, self)
             tb.setObjectName(f"tb_{ws}")
             tb.setMovable(False)
             tb.addActions(self.view_actions)
+            if ws in ("Quote", "Layout"):
+                tb.addSeparator()
+                tb.addActions(list(self.mode_actions.values()))
             self.addToolBar(tb)
             self.toolbars[ws] = tb
 
@@ -191,9 +215,13 @@ class MainWindow(QMainWindow):
         self.tree.set_document(doc)
         self.props.set_document(doc)
         self.view.set_document(doc)
+        self.tools.document_changed()
+        self.set_tool_mode("Orbit")
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
+        if item == "part":
+            self.tools.document_changed()
         self.tree.rebuild()
         self.props.reload()
 
@@ -244,3 +272,52 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             event.ignore()
+
+    # --- part and pick tools ----------------------------------------------------------------
+
+    def say(self, text: str) -> None:
+        self.hint.setText(text)
+
+    def set_tool_mode(self, mode: str) -> None:
+        self.tools.set_mode(mode)
+        self.mode_actions[mode].setChecked(True)
+
+    def new_document(self) -> bool:
+        if not self.maybe_save():
+            return False
+        self.set_document(Document(Project()))
+        self.is_example = False
+        self._title()
+        return True
+
+    def import_dialog(self) -> None:
+        f, _ = QFileDialog.getOpenFileName(
+            self, "Import part", "", "Parts (*.step *.stp *.stl *.obj *.ply);;All files (*)"
+        )
+        if f:
+            self.import_part(Path(f))
+
+    def import_part(self, path: Path) -> bool:
+        """Load a STEP or mesh part (one undo step). Target points are kept; group generators
+        are dropped (their triangle selections belong to the old mesh)."""
+        if self.doc is None:
+            self.new_document()
+        try:
+            part = import_part(self.doc, Path(path))
+        except ProjectError as e:
+            QMessageBox.warning(self, "Cannot import the part", str(e))
+            return False
+        old = self.doc.project.part
+        if old is not None:
+            part = part.model_copy(update={"pose": old.pose})  # a new revision sits where the old one did
+        cmd = SetItems(self.doc, {"part": part, "features": {}}, f"Import part {Path(path).name}")
+        self.undo_stack.push(QtCommand(cmd))
+        self.view.view("iso")
+        self.say(f"{Path(path).name}: {len(self.doc.part_mesh().faces)} triangles")
+        return True
+
+    def add_point(self, p, n) -> None:  # filled in by the targets panel (phase 3 task 4)
+        self.say("Make or pick a target group first (Targets panel).")
+
+    def delete_points(self, p, radius, n, stroke) -> None:
+        self.say("Make or pick a target group first (Targets panel).")

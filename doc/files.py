@@ -78,6 +78,9 @@ def save_project(doc: Document, folder: Path | None = None) -> Path:
         old = doc.folder / "assets"
         if old.is_dir() and old.resolve() != (dest / "assets").resolve():
             shutil.copytree(old, dest / "assets", dirs_exist_ok=True)
+    doc_folder, doc.folder = doc.folder, dest
+    bundle_part(doc, dest)  # an imported part file is copied into the project
+    doc.folder = doc_folder
     path = dest / "project.json"
     tmp = path.with_suffix(".json.tmp")  # state.json goes beside it first (core.project_state)
     schema.save_project(doc.project, tmp)
@@ -91,3 +94,50 @@ def save_project(doc: Document, folder: Path | None = None) -> Path:
     _write_atomic(dest / SIDECAR, json.dumps(meta, indent=2) + "\n")
     doc.folder = dest
     return path
+
+
+def import_part(doc: Document, path: Path) -> schema.Part:
+    """A ``Part`` for the file at ``path`` (STEP in mm; STL / OBJ / PLY with units guessed from
+    their size, ``core.mesh_units``), placed at the world origin. The file is checked by loading
+    it; saving the project copies it into the project's ``assets/parts``."""
+    from core.mesh_units import guess_units
+    from doc.document import MESH_EXTS, PART_EXTS, STEP_EXTS, load_mesh
+
+    path = Path(path)
+    ext = path.suffix.lower()
+    if ext not in PART_EXTS:
+        raise ProjectError(f"{path.name}: use a STEP, STL, OBJ or PLY file")
+    try:
+        if ext in STEP_EXTS:
+            from core.step_faces import load_step
+
+            load_step(path)
+            units = "mm"
+        else:
+            assert ext in MESH_EXTS
+            raw = load_mesh(path, "m")
+            units = guess_units(float(max(raw.extents)))[0]
+    except (ValueError, OSError) as e:
+        raise ProjectError(f"{path.name} cannot be loaded: {e}") from e
+    return schema.Part(mesh=str(path.resolve()), units=units)
+
+
+def bundle_part(doc: Document, dest: Path) -> None:
+    """Copy a part file that lies outside ``dest`` into ``dest/assets/parts`` and point the part
+    at the copy. Studies that were up to date stay up to date (same file, new place)."""
+    part = doc.project.part
+    if part is None or not Path(part.mesh).is_absolute():
+        return
+    src = Path(part.mesh)
+    if src.is_relative_to(dest.resolve()):
+        rel = src.relative_to(dest.resolve()).as_posix()
+    else:
+        (dest / "assets" / "parts").mkdir(parents=True, exist_ok=True)
+        target = dest / "assets" / "parts" / src.name
+        if not target.exists() or target.resolve() != src.resolve():
+            shutil.copy2(src, target)
+        rel = f"assets/parts/{src.name}"
+    current = [s for s in doc.studies() if not doc.out_of_date(s.key)]
+    doc.project = doc.project.model_copy(update={"part": part.model_copy(update={"mesh": rel})})
+    for s in current:
+        doc.record_study(s)

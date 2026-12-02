@@ -18,6 +18,7 @@ from app.meshes import (
     CARRIER_COLOR,
     PART_COLOR,
     ROBOT_COLOR,
+    SELECT_COLOR,
     STAYOUT_COLOR,
     TARGET_COLOR,
     TOOL_COLOR,
@@ -132,7 +133,31 @@ class Viewport(QWidget):
         return a
 
     def _part_mesh_changed(self) -> bool:
-        return getattr(self, "_part_src", None) != self.doc.project.part.mesh
+        part = self.doc.project.part
+        return getattr(self, "_part_src", None) != (part.mesh, part.units)
+
+    # --- selection on the part ------------------------------------------------------------
+
+    @property
+    def part_actor(self):
+        return getattr(self, "_part_actor", None)
+
+    def show_selection(self, faces) -> None:
+        """Highlight the part's triangles ``faces`` (the pick tools' selection)."""
+        pd = self._part_full
+        if pd is None:
+            return
+        sel = np.zeros(pd.n_cells)
+        faces = np.asarray(list(faces), int)
+        if len(faces):
+            sel[faces] = 1.0
+        pd.cell_data["sel"] = sel
+        pd.Modified()
+        self.plotter.render()
+
+    def selection_count(self) -> int:
+        pd = self._part_full
+        return 0 if pd is None else int(np.count_nonzero(pd.cell_data["sel"]))
 
     def _draw(self, key: str) -> None:
         self._clear(key)
@@ -142,12 +167,13 @@ class Viewport(QWidget):
         getattr(self, f"_draw_{key}")(doc)
 
     def _draw_part(self, doc) -> None:
-        self._part_full = self._part_lod = None
+        self._part_full = self._part_lod = self._part_actor = None
         part = doc.project.part
+        self._part_src = None if part is None else (part.mesh, part.units)
         if part is None:
             return
-        self._part_src = part.mesh
         pd = to_pv(doc.part_mesh())
+        pd.cell_data["sel"] = np.zeros(pd.n_cells)  # 1 = selected (pick tools)
         self._part_full = pd
         if pd.n_cells > LOD_FACES:
             self._part_lod = pd.decimate(1 - LOD_FACES / pd.n_cells / 4)
@@ -155,7 +181,10 @@ class Viewport(QWidget):
             "part",
             pd,
             doc.T_world_part(),
-            color=PART_COLOR,
+            scalars="sel",
+            cmap=[PART_COLOR, SELECT_COLOR],
+            clim=(0, 1),
+            show_scalar_bar=False,
             smooth_shading=False,
             pickable=True,
             specular=0.35,
@@ -281,6 +310,7 @@ class Viewport(QWidget):
         if a is None or self._part_lod is None or not self.graphics.lod_while_moving:
             return
         a.mapper.SetInputData(self._part_lod if moving else self._part_full)
+        a.mapper.SetScalarVisibility(not moving)  # the decimated copy has no selection colours
 
     def close(self) -> bool:
         self.plotter.close()

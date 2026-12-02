@@ -8,6 +8,7 @@ import trimesh
 
 ROBOT_COLOR, TOOL_COLOR, PART_COLOR, CARRIER_COLOR = "#c8ccd2", "#e2a33b", "#6f8fb8", "#7a7f87"
 TARGET_COLOR, STAYOUT_COLOR = "#00b3a4", "#e5484d"
+SELECT_COLOR, PATH_COLOR = "#f5d90a", "#f76b15"
 
 
 def to_pv(mesh: trimesh.Trimesh) -> pv.PolyData:
