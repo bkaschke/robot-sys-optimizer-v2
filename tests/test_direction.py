@@ -137,4 +137,3 @@ def test_package_frame_carries_the_travel(tmp_path):
     back, _ = open_package(zip_folder(tmp_path / "t"), tmp_path / "back")
     f = back.tcps[0]
     assert (f.travel, f.scan_width_mm, f.overlap_pct, f.overrun_mm) == ("along_y", 80.0, 20.0, 30.0)
-

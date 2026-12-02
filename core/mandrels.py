@@ -26,7 +26,13 @@ import numpy as np
 def _profile(wp: cq.Workplane, ys: np.ndarray, zs: np.ndarray) -> cq.Workplane:
     """Closed section on a YZ workplane: up the left side, the top curve, down, along the base."""
     pts = [(float(y), float(z)) for y, z in zip(ys, zs, strict=True)]
-    return wp.moveTo(pts[0][0], 0).lineTo(*pts[0]).spline(pts[1:], includeCurrent=True).lineTo(pts[-1][0], 0).close()
+    return (
+        wp.moveTo(pts[0][0], 0)
+        .lineTo(*pts[0])
+        .spline(pts[1:], includeCurrent=True)
+        .lineTo(pts[-1][0], 0)
+        .close()
+    )
 
 
 def wing_skin() -> cq.Workplane:
@@ -43,7 +49,11 @@ def wing_skin() -> cq.Workplane:
             wp = wp.workplane(offset=span / (n - 1))
         wp = _profile(wp, ys, zs)
     body = wp.loft(ruled=False)
-    base = cq.Workplane("XY").box(span + 200, chord + 200, plinth, centered=(False, True, False)).translate((-100, 0, 0))
+    base = (
+        cq.Workplane("XY")
+        .box(span + 200, chord + 200, plinth, centered=(False, True, False))
+        .translate((-100, 0, 0))
+    )
     return base.union(body)
 
 
@@ -68,7 +78,9 @@ def fuselage_panel() -> cq.Workplane:
     width = 2 * r_out * math.cos(a0) + 200
     base = cq.Workplane("XY").box(length, width, base_h, centered=(False, True, False))
     ribs = [
-        cq.Workplane("XY").box(80, width - 200, base_h + 700, centered=(True, True, False)).translate((x, 0, 0))
+        cq.Workplane("XY")
+        .box(80, width - 200, base_h + 700, centered=(True, True, False))
+        .translate((x, 0, 0))
         for x in (300.0, length / 2, length - 300.0)
     ]
     out = base.union(sector)

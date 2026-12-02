@@ -47,9 +47,7 @@ METHODS: dict[str, tuple[Method, ...]] = {
     "station_refine": (CMAES, TPE, GP, NONE),
     "station_objective": (WEIGHTED, PARETO, ROBUST),
     "tool_shape": (CMAES, TPE, GP),
-    "tool_start": (
-        Method("nominal", "Nominal", "starts the shape search from the tool's nominal values"),
-    ),
+    "tool_start": (Method("nominal", "Nominal", "starts the shape search from the tool's nominal values"),),
     "tool_loop": (
         Method(
             "fixed",
