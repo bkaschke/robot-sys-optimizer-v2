@@ -1,0 +1,356 @@
+"""The one planner (v2 design 6.8a), headless: what v1 ran from its GUI (``ui/plan_job.py``,
+``ui/stations.py``, ``ui/rules_ui.py``), reading a ``Document``.
+
+Presets (one planner, fewer choices):
+
+- **quick**: no refinement, zones or station areas (v1 *Quick plan*);
+- **thorough**: refined, zoned, connected station areas (v1 *Plan stations*, its defaults);
+- **rules**: the fewest stations meeting every rule (v1 *Rules only*);
+- **check**: no search: how the targets are reached from where the base stands now.
+
+Planning never changes the document; the caller adds the plans it keeps (``Document.record_study``).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from core.schema import Solution, Station, TargetGroup
+
+PRESETS = ("quick", "thorough", "rules", "check")
+LABELS = {
+    "quick": "Quick (no refinement)",
+    "thorough": "Thorough (refined, zoned)",
+    "rules": "Rules only (fewest stations meeting every rule)",
+    "check": "Check only (from where the base is now)",
+}
+RULES_OBJECTIVES = ("Fewest stations", "Fewest configuration groups")
+
+
+@dataclass
+class PlanRequest:
+    preset: str = "thorough"
+    max_stations: int | None = None  # None: the project's optimizer.max_stations
+    step_mm: float = 100.0  # candidate grid
+    zoning: bool = True
+    areas: bool = True
+    refine: str = "cmaes"
+    rules_objective: str = "Fewest stations"
+    sing_pct: float = 5.0  # rules: poses below this % of the best manipulability are skipped
+    workers: int = 1
+
+
+@dataclass
+class PlanOutcome:
+    plans: list = field(default_factory=list)  # [(Solution, {point id: PointResult})], best first
+    status: str = ""
+    seconds: float = 0.0
+
+
+def why_not(doc) -> str | None:
+    """The first input the planner is missing, as a sentence; None when it can plan."""
+    p = doc.project
+    if p.robot is None:
+        return "Choose a robot first (Setup panel)."
+    if p.end_effector is None:
+        return "Choose or import a tool first (Setup panel)."
+    if p.part is None:
+        return "Import a part first (File ▸ Import part)."
+    if not p.targets.points:
+        return "Make targets on the part first (Targets panel)."
+    from core.ik import make_ik
+
+    if not getattr(make_ik(doc.robot_model()), "batch", False):
+        return (
+            "Planning needs an analytic IK solver (spec.yaml ik: ur_analytic, opw or offset_wrist); "
+            "this robot has only the numeric one."
+        )
+    return None
+
+
+# --- inputs ----------------------------------------------------------------------------------
+
+
+def world_targets(doc, skip=()):
+    """The targets as the planner wants them (world and part frame, group per point)."""
+    from core import targets as tg
+    from opt.placement import Targets
+
+    t = doc.get("targets")
+    ids, P, N, G = tg.as_arrays(t)
+    if len(skip):
+        keep = ~np.isin(ids, np.asarray(list(skip), int))
+        ids, P, N, G = ids[keep], P[keep], N[keep], [g for g, k in zip(G, keep, strict=True) if k]
+    Tp = doc.T_world_part()
+    groups = {g.name: g for g in t.groups}
+    per = [groups.get(g) or TargetGroup(name=g) for g in G]
+    return Targets(
+        ids, P @ Tp[:3, :3].T + Tp[:3, 3], N @ Tp[:3, :3].T, P, N, per, np.array([g.tilt_deg for g in per])
+    )
+
+
+def part_footprint(doc) -> np.ndarray:
+    """World-xy box of the part (lo, hi)."""
+    b = doc.part_mesh().bounds
+    corners = np.array([[x, y, z] for x in b[:, 0] for y in b[:, 1] for z in b[:, 2]])
+    Tp = doc.T_world_part()
+    w = corners @ Tp[:3, :3].T + Tp[:3, 3]
+    return np.array([w[:, :2].min(axis=0), w[:, :2].max(axis=0)])
+
+
+def obstacles(doc) -> list:
+    from core.stayout import obstacles as obs
+
+    return obs(doc.get("stayouts"), doc.resolve)
+
+
+def sites(doc):
+    """Where the base may stand: the carrier's stops (movable), None for a fixed base."""
+    from opt.sites import CarrierSites
+
+    b = doc.get("axis")
+    if b.mode != "movable" or doc.project.part is None:
+        return None
+    if b.carrier == "mobile" and b.robot_sides() and b.fixed_standoff_m is not None:
+        from opt.contour import ContourSites
+
+        return ContourSites(doc.carrier(), doc.part_mesh(), doc.T_world_part(), obstacles=obstacles(doc))
+    return CarrierSites(doc.carrier(), doc.part_mesh(), doc.T_world_part(), obstacles=obstacles(doc))
+
+
+def build_checker(doc, robot, site_obj, workers: int = 1, say=None, check=None):
+    """The exact checker (part, carrier bodies, stay-out zones); a check pool when workers > 1."""
+    from core.collision_config import current
+    from core.feasibility import CheckSettings
+    from core.stayout import scene_entries
+    from opt.parallel import CheckerSpec, pool_for
+
+    bb, wb = site_obj.scene_bodies() if site_obj is not None else ([], [])
+    cs = CheckerSpec(
+        robot.spec,
+        doc.tool_model(),
+        doc.part_mesh(),
+        doc.T_world_base().copy(),
+        doc.T_world_part().copy(),
+        bb,
+        wb,
+        scene_entries(obstacles(doc)),
+        collision=current(),
+        check=check or CheckSettings(),
+    )
+    checker = cs.build()
+    if workers > 1:
+        if say:
+            say(f"starting {workers} check workers", 0.0)
+        try:
+            checker.pool = pool_for(cs, workers)
+        except Exception:  # noqa: BLE001 - e.g. a setup that does not pickle: serial checks
+            pass
+    return checker
+
+
+def settings_for(doc, req: PlanRequest):
+    """v1's PlannerSettings for a preset (``ui/stations.start``)."""
+    from opt.placement import PlannerSettings
+
+    static = doc.get("axis").mode != "movable"
+    k = 1 if static else int(req.max_stations or doc.get("optimizer").max_stations)
+    if req.preset == "quick":
+        return PlannerSettings(
+            max_stations=k,
+            candidate_step=req.step_mm / 1000,
+            refine=False,
+            zoning=False,
+            areas=False,
+            patience=1,
+        )
+    return PlannerSettings(
+        max_stations=k,
+        candidate_step=req.step_mm / 1000,
+        refine=req.refine != "none",
+        refine_method=req.refine,
+        zoning=req.zoning,
+        areas=req.areas,
+    )
+
+
+# --- planning ---------------------------------------------------------------------------------
+
+
+def _check_current(doc, robot, checker, progress, cancelled) -> PlanOutcome:
+    T = doc.T_world_base()
+    res = checker.check_all(
+        doc.get("targets"),
+        progress=(lambda i, n: progress(f"checking {i}/{n}", i / max(n, 1))) if progress else None,
+        cancelled=cancelled,
+    )
+    results = {r.id: r for r in res}
+    ok = [r.id for r in res if r.status != "unreachable"]
+    bad = [r.id for r in res if r.status == "unreachable"]
+    carrier = {}
+    if doc.get("axis").mode == "movable":
+        c = doc.carrier()
+        carrier = c.values_for_base(T)
+    sol = Solution(
+        label="Check: current base",
+        stations=[Station(xyz=tuple(T[:3, 3]), yaw=float(np.arctan2(T[1, 0], T[0, 0])), carrier=carrier)],
+        assignment=dict.fromkeys(ok, 0),
+        unreached=bad,
+        planner="check",
+    )
+    return PlanOutcome([(sol, results)], f"{len(ok)} of {len(res)} points reached from the current base.")
+
+
+def plan(
+    doc,
+    req: PlanRequest,
+    progress: Callable[[str, float], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+    on_solution: Callable[[Solution, dict], None] | None = None,
+) -> PlanOutcome:
+    """Plan the document's cell with ``req``. Raises ``ValueError`` when an input is missing."""
+    from core.feasibility import CancelledError
+    from core.provenance import stamp
+    from core.robot import Robot
+    from core.schema import length_ref
+    from opt.placement import plan_stations
+    from opt.reachability import map_for_tcps
+
+    reason = why_not(doc)
+    if reason:
+        raise ValueError(reason)
+    if req.preset not in PRESETS:
+        raise ValueError(f"unknown preset {req.preset!r}")
+    t0 = time.time()
+    say = progress or (lambda msg, f: None)
+    is_cancelled = cancelled or (lambda: False)
+    robot = Robot(doc.robot_model().spec)
+    site_obj = sites(doc)
+    if is_cancelled():
+        return PlanOutcome([], "Cancelled.", time.time() - t0)
+    try:
+        if req.preset == "check":
+            checker = build_checker(doc, robot, site_obj, req.workers, say)
+            out = _check_current(doc, robot, checker, progress, is_cancelled)
+            out.seconds = time.time() - t0
+            return out
+        st = settings_for(doc, req)
+        weights = doc.get("optimizer").weights
+        ee, tm = doc.get("tool"), doc.tool_model()
+        prov = stamp(
+            {"preset": req.preset, "refinement": st.refine_method if st.refine else "none"}, st, weights
+        )
+        say("loading reachability map (first time per tool length: ~1 min)", 0.0)
+        rmap = map_for_tcps(
+            robot,
+            tm,
+            [c.name for c in ee.tcps],
+            cancelled=is_cancelled,
+            any_offset=ee.extension.type in ("pose", "bent2"),
+        )
+        checker = build_checker(doc, robot, site_obj, req.workers, say)
+        t = world_targets(doc)
+        args = dict(
+            t=t,
+            T_base0=doc.T_world_base().copy(),
+            fp=part_footprint(doc),
+            weights=weights,
+            L=tm.length(),
+            L_ref=length_ref(ee.extension),
+        )
+
+        def streamed(sol, res) -> None:
+            sol.provenance = {**prov, **(sol.provenance or {})}
+            sol.planner = sol.planner or req.preset
+            if on_solution:
+                on_solution(sol, res)
+
+        if req.preset == "rules":
+            plans, status = _rules(req, rmap, checker, st, args, site_obj, say, is_cancelled)
+            for sol, res in plans:
+                streamed(sol, res)
+            return PlanOutcome(plans, status, time.time() - t0)
+        plans = plan_stations(
+            rmap,
+            checker,
+            args["t"],
+            args["T_base0"],
+            args["fp"],
+            weights,
+            st,
+            args["L"],
+            args["L_ref"],
+            on_solution=streamed,
+            progress=say,
+            cancelled=is_cancelled,
+            sites=site_obj,
+        )
+    except CancelledError:
+        return PlanOutcome([], "Cancelled.", time.time() - t0)
+    if is_cancelled():
+        return PlanOutcome(list(plans), "Cancelled; the plans found so far are kept.", time.time() - t0)
+    for sol, _res in plans:
+        sol.provenance = {**prov, **(sol.provenance or {})}
+        sol.planner = sol.planner or req.preset
+    status = f"{len(plans)} plan(s); best {plans[0][0].label}" if plans else "No plan found."
+    return PlanOutcome(list(plans), status, time.time() - t0)
+
+
+def _rules(req, rmap, checker, base_st, args, site_obj, say, cancelled):
+    """v1 ``ui/rules_ui.run``: fewest stations (or groups) meeting every rule."""
+    from opt.placement import plan_stations
+    from opt.rules_plan import plan_rules, rule_counts, rule_texts
+
+    checker.settings.min_manip = float(req.sing_pct) / 100.0 * float(rmap.max_manip)
+
+    def run_k(k: int, exclude):
+        st = replace(
+            base_st,
+            first_k=k,
+            max_stations=k,
+            refine=False,
+            zoning=True,
+            require_all=True,
+            require_one_config=True,
+            patience=0,
+            exclude=exclude or (),
+            skip_below_min=exclude is not None,
+        )
+        out = plan_stations(
+            rmap,
+            checker,
+            args["t"],
+            args["T_base0"],
+            args["fp"],
+            args["weights"],
+            st,
+            args["L"],
+            args["L_ref"],
+            cancelled=cancelled,
+            sites=site_obj,
+        )
+        return out[0] if out else None
+
+    res = plan_rules(
+        run_k,
+        req.rules_objective,
+        base_st.max_stations,
+        patience=base_st.patience,
+        cancelled=cancelled,
+        say=lambda m: say(m, 0.5),
+    )
+    if res.best is None:
+        return [], "No plan found (rules only)."
+    sol, results = res.best
+    sol.violations = rule_texts(rule_counts(sol, results), len(sol.stations))
+    sol.planner = f"rules: {req.rules_objective.lower()}"
+    status = (
+        f"Rules: all met. Best: {sol.label}."
+        if res.passed
+        else f"No plan meets every rule. Closest: {sol.label} ({'; '.join(sol.violations)})."
+    )
+    return [(sol, results)], status
