@@ -118,12 +118,24 @@ class Viewport(QWidget):
                 self._draw(k)
         elif item in DRAWN:
             self._draw(item)
+        self._sync_coverage()
         self.plotter.render()
+
+    def _sync_coverage(self) -> None:
+        """The coverage layer stands in for the part: its visibility and pose, the part hidden."""
+        a = getattr(self, "_cov_actor", None)
+        if a is None or self.doc is None:
+            return
+        a.SetVisibility(self.visible["part"] and not self.isolated)
+        a.user_matrix = np.asarray(self.doc.T_world_part(), float)
+        if self.part_actor is not None:
+            self.part_actor.SetVisibility(False)
 
     def set_visible(self, item: str, on: bool) -> None:
         self.visible[item] = on
         for a in self.actors.get(item, []):
             a.SetVisibility(on and not self.isolated)
+        self._sync_coverage()
         self.plotter.render()
 
     def set_isolated(self, on: bool) -> None:
@@ -132,6 +144,7 @@ class Viewport(QWidget):
         for k in DRAWN:
             for a in self.actors[k]:
                 a.SetVisibility(self.visible[k] and not on)
+        self._sync_coverage()
         self.plotter.render()
 
     # --- drawing --------------------------------------------------------------------------
@@ -208,12 +221,89 @@ class Viewport(QWidget):
                 show_scalar_bar=False,
             )
             a.user_matrix = np.asarray(self.doc.T_world_part(), float)
-            a.SetVisibility(part.GetVisibility())
+            a.SetVisibility(self.visible["part"] and not self.isolated)  # part may be hidden by us
             part.SetVisibility(False)
             self._cov_actor = a
         elif part is not None:
             part.SetVisibility(self.visible["part"] and not self.isolated)
         self.plotter.render()
+
+    def stop_actors(self, kind: str) -> list:
+        """Actors of the shown stops: ``kind`` "markers" or "ghosts"."""
+        return list(getattr(self, "_stop_actors", {}).get(kind, []))
+
+    def show_stops(self, poses=(), colors=(), markers: bool = True, ghosts: bool = False) -> None:
+        """A numbered floor disc (``markers``) and a see-through robot, tool and carriage
+        (``ghosts``) at every stop; ``poses``: doc.ghosts.StopPose list, () clears."""
+        for lst in getattr(self, "_stop_actors", {}).values():
+            for a in lst:
+                self.plotter.remove_actor(a, render=False)
+        self._stop_actors = {"markers": [], "ghosts": []}
+        doc = self.doc
+        if doc is None or not poses:
+            self.plotter.render()
+            return
+        if markers:
+            for p in poses:
+                c = colors[p.index] if p.index < len(colors) else "#888888"
+                x, y = (float(v) for v in p.T_world_base[:2, 3])
+                disc = pv.Disc(center=(x, y, 0.003), inner=0.0, outer=0.18, c_res=48)
+                a = self.plotter.add_mesh(
+                    disc, color=c, opacity=0.85, reset_camera=False, render=False, pickable=False
+                )
+                lab = self.plotter.add_point_labels(
+                    np.array([[x, y, 0.02]]),
+                    [str(p.index + 1)],
+                    font_size=18,
+                    text_color="white",
+                    shape_color=c,
+                    shape_opacity=0.9,
+                    always_visible=True,
+                    show_points=False,
+                    render=False,
+                )
+                self._stop_actors["markers"] += [a, lab]
+        if ghosts:
+            self._stop_actors["ghosts"] = self._ghosts(doc, poses, colors)
+        self.plotter.render()
+
+    def _ghosts(self, doc, poses, colors) -> list:
+        geo = getattr(self, "_robot_geo", None)
+        out = []
+        try:
+            car = doc.carrier()
+        except Exception:  # noqa: BLE001
+            car = None
+
+        def add(mesh, T, c):
+            a = self.plotter.add_mesh(
+                mesh, color=c, opacity=0.22, reset_camera=False, render=False, pickable=False
+            )
+            a.user_matrix = np.asarray(T, float)
+            out.append(a)
+
+        for p in poses:
+            c = colors[p.index] if p.index < len(colors) else ROBOT_COLOR
+            if car is not None and car.kind != "static" and p.carrier:
+                v = car.clip({k: p.carrier[k] for k in car.dofs if k in p.carrier})
+                if len(v) == len(car.dofs):
+                    for b in car.moving_bodies(v):
+                        add(to_pv(b.mesh), b.T, c)
+            if geo is None or p.q is None:
+                continue
+            r, gm, gd, data, T_univ_base, links = geo
+            q = np.asarray(p.q, float)
+            pin.forwardKinematics(r.model, data, q)
+            pin.updateGeometryPlacements(r.model, data, gm, gd)
+            T_world_univ = p.T_world_base @ np.linalg.inv(T_univ_base)
+            for gid, a in links:
+                add(a.mapper.dataset, T_world_univ @ np.asarray(gd.oMg[gid].homogeneous), c)
+            T_world_flange = p.T_world_base @ r.fk(q)
+            for a, T_flange_link in getattr(self, "_tool_links", []):
+                add(a.mapper.dataset, T_world_flange @ T_flange_link, c)
+        if geo is not None:
+            self._pose_robot()  # the shared pinocchio data back to the drawn robot
+        return out
 
     @property
     def coverage_actor(self):

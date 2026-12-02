@@ -133,6 +133,15 @@ class PlanPanel(QWidget):
         )
         self.show_cov.toggled.connect(lambda _: self._overlays())
         sf.addWidget(self.show_cov)
+        self.show_markers = QCheckBox("Stop markers (numbered, on the floor)")
+        self.show_markers.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(self.show_markers)
+        self.show_ghosts = QCheckBox("Robot ghosts at every stop")
+        self.show_ghosts.setToolTip(
+            "See-through robot, tool and carriage at each stop, in the stop's colour."
+        )
+        self.show_ghosts.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(self.show_ghosts)
         lay.addWidget(sg)
         self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
@@ -378,6 +387,14 @@ class PlanPanel(QWidget):
         doc, view = self.doc, self.w.view
         sols = doc.get("results") if doc is not None else []
         shown = self._shown if self._shown and self._shown[0] < len(sols) else None
+        if shown is None or not (self.show_markers.isChecked() or self.show_ghosts.isChecked()):
+            view.show_stops()
+        else:
+            from doc.ghosts import stop_poses
+
+            sol = sols[shown[0]]
+            poses = stop_poses(doc, sol, self.point_results.get(sol.key))
+            view.show_stops(poses, shown[1], self.show_markers.isChecked(), self.show_ghosts.isChecked())
         if shown is None or not self.show_cov.isChecked() or doc.project.part is None:
             view.show_coverage(None)
             return

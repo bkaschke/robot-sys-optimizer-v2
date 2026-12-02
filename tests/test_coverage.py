@@ -116,6 +116,16 @@ def test_viewport_coverage_overlay(qtbot, monkeypatch):
         assert a is not None and a.GetVisibility() and not w.view.part_actor.GetVisibility()
         assert w.paths.build(block=True) and w.paths.out is not None
         assert w.view.coverage_actor is not a  # redrawn along the tool path
+        assert w.view.coverage_actor.GetVisibility()  # still shown after a redraw
+        v = w.view
+        v.set_visible("part", False)
+        assert not v.coverage_actor.GetVisibility() and not v.part_actor.GetVisibility()
+        v.set_visible("part", True)
+        assert v.coverage_actor.GetVisibility() and not v.part_actor.GetVisibility()
+        v.set_isolated(True)
+        assert not v.coverage_actor.GetVisibility()
+        v.set_isolated(False)
+        assert v.coverage_actor.GetVisibility() and not v.part_actor.GetVisibility()
         p.show_plan(99)  # no such plan: overlay goes
         assert w.view.coverage_actor is None and w.view.part_actor.GetVisibility()
         p.show_plan(0)
