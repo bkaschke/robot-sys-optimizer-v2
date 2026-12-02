@@ -110,3 +110,17 @@ def test_example_is_never_overwritten(win, tmp_path, monkeypatch):
 def test_hide_from_tree(win):
     win.tree.set_checked("robot", False)
     assert not any(a.GetVisibility() for a in win.view.actors["robot"])
+
+
+def test_unsaved_changes_prompt(win, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    win.tree.select("part")
+    win.props.fields["x"].setValue(win.props.fields["x"].value() + 10.0)
+    doc = win.doc
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Cancel)
+    assert not win.open_folder(ROOT / "examples" / "gantry_overhead")
+    assert win.doc is doc  # Cancel keeps the edited project open
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    assert win.open_folder(ROOT / "examples" / "gantry_overhead")
+    assert win.doc is not doc and win.undo_stack.isClean()
