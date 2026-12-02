@@ -124,6 +124,17 @@ class PlanPanel(QWidget):
         f.addRow(self.status)
         lay.addWidget(g)
         self._costs_box(lay)
+        sg = QGroupBox("Show on the part")
+        sf = QVBoxLayout(sg)
+        self.show_cov = QCheckBox("Coverage of each stop")
+        self.show_cov.setToolTip(
+            "Paints the part in each stop's colour: the tool's stripe along the built paths (Paths "
+            "panel), else the area nearest each stop's targets. Another shade = another arm configuration."
+        )
+        self.show_cov.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(self.show_cov)
+        lay.addWidget(sg)
+        self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
         self.table.verticalHeader().setVisible(False)
@@ -330,6 +341,8 @@ class PlanPanel(QWidget):
         sols = doc.get("results")
         if not 0 <= i < len(sols):
             self.w.view.set_target_colors(None)
+            self._shown = None
+            self._overlays()
             return []
         sol = sols[i]
         pts = doc.get("targets").points
@@ -341,5 +354,35 @@ class PlanPanel(QWidget):
             if 0 <= s < len(colors):
                 by_id[int(pid)] = colors[s]
         self.w.view.set_target_colors(by_id)
+        self._shown = (i, colors)
+        self._overlays()
         self.w.say(f"{sol.label}: {len(sol.stations)} station(s), cost {sol.cost:.3f}")
         return colors
+
+    def coverage(self, sol):
+        """Coverage of ``sol``: along its built paths when the Paths panel holds them, else by target."""
+        from doc import coverage as cv
+        from doc.paths import targets_key
+
+        doc = self.doc
+        res = self.point_results.get(sol.key)
+        pp = getattr(self.w, "paths", None)
+        out = getattr(pp, "out", None)
+        if out is not None and out.key == sol.key and getattr(pp, "_tkey", None) == targets_key(doc):
+            cfg = {int(k): getattr(r, "config", "") or "" for k, r in (res or {}).items()}
+            return cv.from_paths(pp.out_doc, out, cfg), "tool path"
+        return cv.from_targets(doc, sol, res), "nearest target"
+
+    def _overlays(self) -> None:
+        """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
+        doc, view = self.doc, self.w.view
+        sols = doc.get("results") if doc is not None else []
+        shown = self._shown if self._shown and self._shown[0] < len(sols) else None
+        if shown is None or not self.show_cov.isChecked() or doc.project.part is None:
+            view.show_coverage(None)
+            return
+        from doc.coverage import face_colors
+
+        cov, src = self.coverage(sols[shown[0]])
+        view.show_coverage(cov.mesh, face_colors(cov, shown[1]))
+        self.w.say(f"Coverage by {src}: {len(cov.stops())} stop(s) shown.")

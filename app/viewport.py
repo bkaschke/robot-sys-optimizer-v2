@@ -184,7 +184,45 @@ class Viewport(QWidget):
             return
         getattr(self, f"_draw_{key}")(doc)
 
+    def show_coverage(self, mesh, rgb=None) -> None:
+        """Paint the part by coverage (``mesh``: part frame, ``rgb``: (n_faces, 3) uint8) in place
+        of the plain part; None: back to the plain part."""
+        old = getattr(self, "_cov_actor", None)
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+        self._cov_actor = None
+        part = self.part_actor
+        if mesh is not None and self.doc is not None and part is not None:
+            pd = to_pv(mesh)
+            pd.cell_data["rgb"] = np.asarray(rgb, np.uint8)
+            a = self.plotter.add_mesh(
+                pd,
+                scalars="rgb",
+                rgb=True,
+                reset_camera=False,
+                render=False,
+                smooth_shading=False,
+                pickable=False,
+                specular=0.35,
+                specular_power=20,
+                show_scalar_bar=False,
+            )
+            a.user_matrix = np.asarray(self.doc.T_world_part(), float)
+            a.SetVisibility(part.GetVisibility())
+            part.SetVisibility(False)
+            self._cov_actor = a
+        elif part is not None:
+            part.SetVisibility(self.visible["part"] and not self.isolated)
+        self.plotter.render()
+
+    @property
+    def coverage_actor(self):
+        return getattr(self, "_cov_actor", None)
+
     def _draw_part(self, doc) -> None:
+        if getattr(self, "_cov_actor", None) is not None:  # a new part: the old coverage is stale
+            self.plotter.remove_actor(self._cov_actor, render=False)
+            self._cov_actor = None
         self._part_full = self._part_lod = self._part_actor = None
         part = doc.project.part
         self._part_src = None if part is None else (part.mesh, part.units)
