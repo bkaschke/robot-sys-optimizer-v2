@@ -1,0 +1,6 @@
+date,version,example,seconds,results,best_cost
+2026-12-01T23:11:06,6a3cfe1,floor_xy_rails,34.3,3,8.945
+2026-12-01T23:13:35,6a3cfe1+dirty,gantry_overhead,138.0,3,12.738
+2026-12-01T23:14:00,6a3cfe1+dirty,mobile_amr,13.6,3,7.376
+2026-12-01T23:18:01,6a3cfe1+dirty,mobile_lift,228.8,3,3.074
+2026-12-01T23:18:20,6a3cfe1+dirty,rail_long_part,8.2,3,8.394
