@@ -188,6 +188,12 @@ class MainWindow(QMainWindow):
         self._act(g, "&Settings...", self.graphics_settings)
         self.dark_action = self._act(v, "&Dark mode", self.set_dark, "Ctrl+Shift+D")
         self.dark_action.setCheckable(True)
+        self.advanced_action = self._act(v, "&Advanced mode", self.set_advanced, "Ctrl+Shift+A")
+        self.advanced_action.setCheckable(True)
+        self.advanced_action.setChecked(self.advanced)
+        self.advanced_action.setToolTip(
+            "Show the expert settings (planner methods, tool shape, tolerances...)."
+        )
         hm = mb.addMenu("&Help")
         self.guide_action = self._act(hm, "&User guide", self.show_guide, "F1")
         self._act(hm, "&Start page", self.start_page)
@@ -233,6 +239,48 @@ class MainWindow(QMainWindow):
     def idle(self) -> None:
         self.busy_label.hide()
         self.busy_bar.hide()
+
+    # --- advanced mode (phase 14) ------------------------------------------------------------
+
+    ADV_KEY = "ui/advanced"
+
+    @property
+    def advanced(self) -> bool:
+        if not hasattr(self, "_advanced"):
+            from app.graphics import store
+
+            self._advanced = str(store().value(self.ADV_KEY, "false")).lower() in ("1", "true")
+        return self._advanced
+
+    def advanced_only(self, widget):
+        """Register ``widget`` as an expert setting: shown only in Advanced mode. Returns it."""
+        if not hasattr(self, "_adv_widgets"):
+            self._adv_widgets = []
+        self._adv_widgets.append(widget)
+        if not self.advanced:
+            widget.setHidden(True)  # never setVisible(True) here: an unparented widget would pop up
+        return widget
+
+    def set_advanced(self, on: bool, save: bool = True) -> None:
+        on = bool(on)
+        self._advanced = on
+        act = getattr(self, "advanced_action", None)
+        if act is not None and act.isChecked() != on:
+            act.setChecked(on)
+        alive = []
+        for wdg in getattr(self, "_adv_widgets", []):
+            try:
+                wdg.setHidden(not on)
+            except RuntimeError:  # the widget was deleted
+                continue
+            alive.append(wdg)
+        self._adv_widgets = alive
+        if save:
+            from app.graphics import store
+
+            s = store()
+            s.setValue(self.ADV_KEY, on)
+            s.sync()
 
     def set_dark(self, on: bool, save: bool = True) -> None:
         from app import theme
