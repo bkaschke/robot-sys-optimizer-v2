@@ -102,6 +102,10 @@ class StudyPanel(QWidget):
         self.folder: Path | None = None
         self._runner = None
         lay = QVBoxLayout(self)
+        from app.compare_robots import CompareRobots
+
+        self.compare = CompareRobots(window)
+        lay.addWidget(self.compare)
 
         g = QGroupBox("Parts")
         v = QVBoxLayout(g)

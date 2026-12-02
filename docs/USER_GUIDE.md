@@ -97,6 +97,11 @@ shows only the package.
 
 ## Studies
 
+*Compare robots on this project* (top of the Studies panel): tick robots, choose a preset and click
+*Compare*. Each robot is planned on the open project (same base, tool and targets; its own home and
+limits); the table shows stops, points reached and cost, best first. Double-click a robot (or *Use
+this robot*) to put it, with its plans, into the project — one undo step.
+
 The **Studies** panel runs one setup over many cases: **parts × end effectors × axis types**.
 
 1. Add parts (*Add parts...*, or *Add mandrels* for the shipped examples), tick the end effectors
