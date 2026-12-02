@@ -1,0 +1,97 @@
+kind: gantry
+name: probe_gantry
+description: ''
+parts:
+- name: beam
+  stage: bridge
+  shape: box
+  size:
+  - 0.3
+  - 5.0
+  - 0.3
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 3.0
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: ''
+  keep: []
+  datums: {}
+- name: carriage
+  stage: carriage
+  shape: box
+  size:
+  - 0.5
+  - 0.5
+  - 0.2
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 2.8
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: ''
+  keep: []
+  datums: {}
+tcps:
+- name: tcp
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.0
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  contact_parts: []
+  contact_faces: {}
+  min_radius_mm: null
+  radius_applies: concave
+  travel: free
+  scan_width_mm: null
+  overlap_pct: 10.0
+  overrun_mm: 0.0
+mount:
+  xyz:
+  - 0.0
+  - 0.0
+  - 0.0
+  rpy:
+  - 0.0
+  - 0.0
+  - 0.0
+x:
+- -3.0
+- 3.0
+y:
+- -2.0
+- 2.0
+lift: null
+collision:
+  mode: auto
+  faces: 4000
+  wrap_mm: 5.0
+  pad_mm: 0.0
+  keep: []

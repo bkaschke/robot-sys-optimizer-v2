@@ -1,0 +1,121 @@
+kind: mobile
+name: probe_mobile
+description: ''
+parts:
+- name: chassis
+  stage: chassis
+  shape: box
+  size:
+  - 1.0
+  - 0.7
+  - 0.35
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.0
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: ''
+  keep: []
+  datums: {}
+- name: mast
+  stage: chassis
+  shape: box
+  size:
+  - 0.18
+  - 0.18
+  - 1.2
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - -0.25
+    - 0.0
+    - 0.35
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: ''
+  keep: []
+  datums: {}
+- name: lift_plate
+  stage: lift
+  shape: box
+  size:
+  - 0.4
+  - 0.4
+  - 0.04
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - 0.040000000000000036
+    - 0.0
+    - 0.71
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: ''
+  keep: []
+  datums: {}
+tcps:
+- name: tcp
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.0
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  contact_parts: []
+  contact_faces: {}
+  min_radius_mm: null
+  radius_applies: concave
+  travel: free
+  scan_width_mm: null
+  overlap_pct: 10.0
+  overrun_mm: 0.0
+mount:
+  xyz:
+  - 0.040000000000000036
+  - 0.0
+  - 0.75
+  rpy:
+  - 0.0
+  - 0.0
+  - 0.0
+x: null
+y: null
+lift:
+- 0.0
+- 0.8
+collision:
+  mode: auto
+  faces: 4000
+  wrap_mm: 5.0
+  pad_mm: 0.0
+  keep: []

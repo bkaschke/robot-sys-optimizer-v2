@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- mobile package probe_mobile (Package builder) -->
+<robot name="probe_mobile">
+  <link name="base_link">
+    <visual name="chassis"><origin xyz="0 0 0.175" rpy="0 0 0"/><geometry><box size="1 0.7 0.35"/></geometry></visual>
+    <collision name="chassis"><origin xyz="0 0 0.175" rpy="0 0 0"/><geometry><box size="1 0.7 0.35"/></geometry></collision>
+    <visual name="mast"><origin xyz="-0.25 0 0.95" rpy="0 0 0"/><geometry><box size="0.18 0.18 1.2"/></geometry></visual>
+    <collision name="mast"><origin xyz="-0.25 0 0.95" rpy="0 0 0"/><geometry><box size="0.18 0.18 1.2"/></geometry></collision>
+  </link>
+  <link name="lift_stage">
+    <visual name="lift_plate"><origin xyz="0.04 0 0.73" rpy="0 0 0"/><geometry><box size="0.4 0.4 0.04"/></geometry></visual>
+    <collision name="lift_plate"><origin xyz="0.04 0 0.73" rpy="0 0 0"/><geometry><box size="0.4 0.4 0.04"/></geometry></collision>
+  </link>
+  <joint name="lift" type="prismatic"><parent link="base_link"/><child link="lift_stage"/><origin xyz="0 0 0" rpy="0 0 0"/><axis xyz="0 0 1"/><limit lower="0" upper="0.8" effort="1000" velocity="1"/></joint>
+  <link name="robot_mount"/>
+  <joint name="robot_mount" type="fixed"><parent link="lift_stage"/><child link="robot_mount"/><origin xyz="0.04 0 0.75" rpy="0 0 0"/></joint>
+</robot>

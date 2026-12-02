@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- tool package probe_tool (Package builder) -->
+<robot name="probe_tool">
+  <link name="mount"/>
+  <link name="body">
+    <visual><origin xyz="0 0 0.1" rpy="0 0 0"/><geometry><cylinder radius="0.04" length="0.2"/></geometry></visual>
+    <collision><origin xyz="0 0 0.1" rpy="0 0 0"/><geometry><cylinder radius="0.04" length="0.2"/></geometry></collision>
+  </link>
+  <link name="head">
+    <visual><origin xyz="0 0 0.225" rpy="0 0 0"/><geometry><box size="0.1 0.06 0.05"/></geometry></visual>
+    <collision><origin xyz="0 0 0.225" rpy="0 0 0"/><geometry><box size="0.1 0.06 0.05"/></geometry></collision>
+  </link>
+  <joint name="mount-body" type="fixed"><parent link="mount"/><child link="body"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>
+  <joint name="mount-head" type="fixed"><parent link="mount"/><child link="head"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>
+  <link name="tcp_tcp"/>
+  <joint name="tcp_tcp" type="fixed"><parent link="mount"/><child link="tcp_tcp"/><origin xyz="0 0 0.25" rpy="0 0 0"/></joint>
+</robot>

@@ -1,0 +1,95 @@
+kind: rail
+name: probe_rail
+description: ''
+parts:
+- name: rail
+  stage: fixed
+  shape: box
+  size:
+  - 6.0
+  - 0.4
+  - 0.2
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.0
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: x
+  keep: []
+  datums: {}
+- name: carriage
+  stage: carriage
+  shape: box
+  size:
+  - 0.6
+  - 0.6
+  - 0.1
+  radius: null
+  height: null
+  mesh: null
+  units: m
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.2
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  collision: null
+  collision_file: null
+  link: null
+  stretch: ''
+  keep: []
+  datums: {}
+tcps:
+- name: tcp
+  pose:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.0
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  contact_parts: []
+  contact_faces: {}
+  min_radius_mm: null
+  radius_applies: concave
+  travel: free
+  scan_width_mm: null
+  overlap_pct: 10.0
+  overrun_mm: 0.0
+mount:
+  xyz:
+  - 0.0
+  - 0.0
+  - 0.0
+  rpy:
+  - 0.0
+  - 0.0
+  - 0.0
+x:
+- -2.5
+- 2.5
+y: null
+lift: null
+collision:
+  mode: auto
+  faces: 4000
+  wrap_mm: 5.0
+  pad_mm: 0.0
+  keep: []
