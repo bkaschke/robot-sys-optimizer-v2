@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.builder_panel import BuilderPanel
 from app.graphics import PRESETS, load_settings, save_settings
 from app.jog_panel import JogPanel
 from app.model_tree import ModelTree
@@ -93,6 +94,7 @@ class MainWindow(QMainWindow):
         self.quote = QuotePanel(self)
         self.paths = PathsPanel(self)
         self.real = RealCellPanel(self)
+        self.builder = BuilderPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -105,6 +107,7 @@ class MainWindow(QMainWindow):
             ("Quote", self.quote, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Paths", self.paths, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Real cell", self.real, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Builder", self.builder, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -119,6 +122,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Plan"], self.docks["Quote"])
         self.tabifyDockWidget(self.docks["Quote"], self.docks["Paths"])
         self.tabifyDockWidget(self.docks["Paths"], self.docks["Real cell"])
+        self.tabifyDockWidget(self.docks["Real cell"], self.docks["Builder"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
@@ -201,9 +205,11 @@ class MainWindow(QMainWindow):
         for ws, tb in self.toolbars.items():
             tb.setVisible(ws == name)
         self.hint.setText(WORKSPACES[name])
-        dock = {"Quote": "Quote", "Paths & Programs": "Paths"}.get(name)
+        dock = {"Quote": "Quote", "Paths & Programs": "Paths", "Builder": "Builder"}.get(name)
         if dock and dock in getattr(self, "docks", {}):  # a workspace's own panel comes with it
             self.docks[dock].raise_()
+        if hasattr(self, "builder"):
+            self.builder.show(name == "Builder")
 
     def set_preset(self, name: str) -> None:
         self.view.apply_graphics(PRESETS[name])

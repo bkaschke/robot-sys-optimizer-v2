@@ -50,6 +50,7 @@ class Viewport(QWidget):
         lay.addWidget(self.plotter.interactor)
         self.doc = None
         self.actors: dict[str, list] = {k: [] for k in DRAWN}
+        self.isolated = False  # the project's items hidden (Builder workspace)
         self.visible: dict[str, bool] = dict.fromkeys(DRAWN, True)
         self.graphics: GraphicsSettings = PRESETS["Balanced"]
         self._part_full = self._part_lod = None
@@ -121,7 +122,15 @@ class Viewport(QWidget):
     def set_visible(self, item: str, on: bool) -> None:
         self.visible[item] = on
         for a in self.actors.get(item, []):
-            a.SetVisibility(on)
+            a.SetVisibility(on and not self.isolated)
+        self.plotter.render()
+
+    def set_isolated(self, on: bool) -> None:
+        """Hide the project's items (the Builder shows only the package it makes)."""
+        self.isolated = on
+        for k in DRAWN:
+            for a in self.actors[k]:
+                a.SetVisibility(self.visible[k] and not on)
         self.plotter.render()
 
     # --- drawing --------------------------------------------------------------------------
@@ -136,7 +145,7 @@ class Viewport(QWidget):
         a = self.plotter.add_mesh(mesh, reset_camera=False, render=False, **kw)
         if T is not None:
             a.user_matrix = np.asarray(T, float)
-        a.SetVisibility(self.visible[key])
+        a.SetVisibility(self.visible[key] and not self.isolated)
         self.actors[key].append(a)
         return a
 
