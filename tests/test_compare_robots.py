@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_compare_robots_on_the_project():
     from doc.compare import compare_robots
-
     from doc.files import open_project
 
     d = open_project(ROOT / "examples" / "rail_long_part")

@@ -144,6 +144,10 @@ class SetupPanel(QWidget):
         f.addRow("STEP datum", row)
         f.addRow(self.flip)
         lay.addWidget(g)
+        from app.tool_shape import ToolShape
+
+        self.tool_shape = window.advanced_only(ToolShape(window))
+        lay.addWidget(self.tool_shape)
 
         g = QGroupBox("Stay-out zones")
         v = QVBoxLayout(g)
@@ -385,11 +389,23 @@ class SetupPanel(QWidget):
 
     # --- view -------------------------------------------------------------------------------
 
+    def reload_tools(self) -> None:
+        """Refill the tool list from the library (after a save)."""
+        from core.tool import list_tools
+
+        cur = self.tool.currentData()
+        self.tool.clear()
+        self.tool.addItem("(none)", None)
+        for name in list_tools():
+            self.tool.addItem(name, name)
+        self.tool.setCurrentIndex(max(self.tool.findData(cur), 0))
+
     def refresh(self) -> None:
         doc = self.doc
         if doc is None:
             return
         self.robot_settings.refresh()
+        self.tool_shape.refresh()
         self._loading = True
         try:
             r = doc.get("robot")
