@@ -4,8 +4,8 @@ Phases from the design (section 10). Updated at the end of every task.
 
 | Phase | State | Notes |
 |---|---|---|
-| 0 Foundation (repo, env, kernel spike, baselines, mandrels) | in progress | plan `docs/superpowers/plans/2026-12-01-phase-0-1-foundation.md` |
-| 1 core/ + opt/ carried over | in progress | same plan |
+| 0 Foundation (repo, env, kernel spike, baselines, mandrels) | done except the kernel build | env rso2; baselines `bench/baseline_v1.csv`; mandrels `assets/parts/mandrels` (STEP mm + STL m, 40k-145k triangles). **Blocked:** `rso_kernel` sources are in `kernel/` but this PC has no C++ compiler (VS 2022 has no *Desktop development with C++* workload, no Windows 10 SDK); install that workload, then `pip install --no-build-isolation -e kernel` with the rso2 env on PATH; `tests/test_kernel.py` then runs instead of skipping |
+| 1 core/ + opt/ carried over | done | 150 v1 tests pass in v2; approach cones and the v1 batch CLI test dropped |
 | 2 Document, undo, tree, viewport, workspaces | not started | |
 | 3 Part and targets | not started | |
 | 4 Robot, tool, external axis, snapping, mounting | not started | |
