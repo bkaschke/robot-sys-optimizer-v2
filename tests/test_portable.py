@@ -48,5 +48,11 @@ def test_short_paths():
         "Lib/site-packages/numpy/__pycache__/version.cpython-312.pyc",
         "etc/conda/test-files/scikit-build-core/1/tests/packages/x/__init__.py",
         "Library/lib/qt6/qml/Qt/test/controls/objects-Release/x.cpp.obj",
+        "share/ri/4.0.0/system/Gem/GemcutterUtilities/WebauthnListener/x.ri",
+        "Lib/ruby/gems/4.0.0/gems/x/lib/x.rb",
+        "Lib/site-packages/trame_vuetify/module/x.js",
+        "Lib/site-packages/trame/__init__.py",
+        "Library/lib/objects-Release/QmlTypeRegistrarPrivate_resources_1/x.obj",
     )
+    assert mp.runtime_only("Lib/site-packages/pyvista/__init__.py")  # only the trame* packages go
     assert not any(mp.runtime_only(n) for n in drop)
