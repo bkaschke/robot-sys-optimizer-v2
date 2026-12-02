@@ -202,6 +202,7 @@ class MainWindow(QMainWindow):
             self.mode_group.addAction(a)
             self.mode_actions[mode] = a
         self.mode_actions["Orbit"].setChecked(True)
+        self.targets.add_tool_buttons(self.mode_actions)
         for ws in WORKSPACES:
             tb = QToolBar(ws, self)
             tb.setObjectName(f"tb_{ws}")
@@ -209,7 +210,7 @@ class MainWindow(QMainWindow):
             tb.addActions(self.view_actions)
             if ws in ("Quote", "Layout"):
                 tb.addSeparator()
-                tb.addActions(list(self.mode_actions.values()))
+                tb.addActions([self.mode_actions[m] for m in ("Orbit", "Face")])  # the rest: Targets panel
             self.addToolBar(tb)
             self.toolbars[ws] = tb
 
@@ -304,6 +305,7 @@ class MainWindow(QMainWindow):
         self.targets.refresh()
         self.setup.refresh()
         self.jog.refresh()
+        self.plan.document_changed()
         self.plan.refresh()
         self.quote.document_changed()
         self.paths.clear()
@@ -321,6 +323,7 @@ class MainWindow(QMainWindow):
             self.jog.refresh()
         if item in ("results", "system", "optimizer", "targets"):
             self.plan.refresh()
+        self.plan.follow(item)
         self.quote.refresh()
         if item in ("results", "targets"):
             self.paths.document_changed(item)

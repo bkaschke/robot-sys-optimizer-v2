@@ -25,10 +25,27 @@ from PySide6.QtWidgets import (
 
 from app.undo import QtCommand
 from doc.colors import UNREACHED, station_colors
-from doc.commands import SetItems
+from doc.commands import SetItem, SetItems
 from doc.plan import LABELS, PRESETS, PlanRequest, edge_check, why_not
 from doc.plan_fixed import current_z, plan_with_z, z_values
 from doc.system import apply_z
+
+# cost weights (core.schema.Weights): label, what a higher value does
+COSTS = {
+    "unreached": ("Unreached point", "Penalty per point not reached; keep it far above the others."),
+    "stations": ("Extra stop", "Cost per stop: higher gives fewer stops, each covering more."),
+    "travel": ("Carrier travel", "Per metre the carrier moves between stops: higher keeps stops close."),
+    "L": ("Tool length", "Per metre of tool extension (tool sizing): higher prefers a shorter tool."),
+    "manip": ("Poor dexterity", "Penalty for poses near singularities: higher keeps the arm well inside."),
+    "clearance": ("Small clearance", "Penalty for poses close to collisions: higher keeps more room."),
+    "limits": ("Near joint limits", "Penalty for joints close to their limits."),
+    "standoff": ("Carrier too close", "Penalty when the carrier is nearer the part than preferred."),
+    "group": ("Arm configuration change", "Per extra arm configuration (elbow / wrist flip) at a stop."),
+    "motion": ("Joint motion", "Mean largest joint move between neighbouring points: smoother paths."),
+    "wrist_flip": ("Wrist flip", "Per wrist jump over 180 deg inside one configuration."),
+    "cycle": ("Cycle time", "Per minute of estimated cycle time (0: time not counted)."),
+    "wrap": ("Joint 6 wrap", "Per 90 deg the last joint turns beyond its limit (cable wrap)."),
+}
 
 
 class _Worker(QThread):
@@ -106,12 +123,103 @@ class PlanPanel(QWidget):
         self.status.setWordWrap(True)
         f.addRow(self.status)
         lay.addWidget(g)
+        self._costs_box(lay)
+        sg = QGroupBox("Show on the part")
+        sf = QVBoxLayout(sg)
+        self.show_cov = QCheckBox("Coverage of each stop")
+        self.show_cov.setToolTip(
+            "Paints the part in each stop's colour: the tool's stripe along the built paths (Paths "
+            "panel), else the area nearest each stop's targets. Another shade = another arm configuration."
+        )
+        self.show_cov.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(self.show_cov)
+        self.show_markers = QCheckBox("Stop markers (numbered, on the floor)")
+        self.show_markers.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(self.show_markers)
+        self.show_ghosts = QCheckBox("Robot ghosts at every stop")
+        self.show_ghosts.setToolTip(
+            "See-through robot, tool and carriage at each stop, in the stop's colour."
+        )
+        self.show_ghosts.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(self.show_ghosts)
+        lay.addWidget(sg)
+        self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.itemSelectionChanged.connect(self._selected)
         lay.addWidget(self.table, 1)
+
+    def _costs_box(self, lay) -> None:
+        from PySide6.QtWidgets import QDoubleSpinBox, QToolButton, QWidget
+
+        from core.schema import Weights
+
+        self.costs_btn = QToolButton()
+        self.costs_btn.setText("Costs (what the planner trades off)")
+        self.costs_btn.setCheckable(True)
+        self.costs_btn.setToolButtonStyle(self.costs_btn.toolButtonStyle().ToolButtonTextBesideIcon)
+        lay.addWidget(self.costs_btn)
+        box = QWidget()
+        f = QFormLayout(box)
+        self.costs: dict = {}
+        for name in Weights.model_fields:
+            label, tip = COSTS.get(name, (name, name))
+            s = QDoubleSpinBox()
+            s.setRange(0.0, 100000.0)
+            s.setDecimals(2)
+            s.setSingleStep(0.1)
+            s.setKeyboardTracking(False)
+            s.setToolTip(tip)
+            s.valueChanged.connect(lambda v, n=name: None if self._loading_costs else self.set_weight(n, v))
+            f.addRow(label, s)
+            self.costs[name] = s
+        b = QPushButton("Reset to defaults")
+        b.clicked.connect(self.reset_weights)
+        f.addRow(b)
+        box.setVisible(False)
+        self.costs_btn.toggled.connect(box.setVisible)
+        self.costs_box = box
+        lay.addWidget(box)
+        self._loading_costs = False
+
+    def _load_costs(self) -> None:
+        w = self.doc.get("optimizer").weights
+        self._loading_costs = True
+        try:
+            for k, s in self.costs.items():
+                s.setValue(float(getattr(w, k)))
+        finally:
+            self._loading_costs = False
+
+    def _push_weights(self, weights, text: str) -> bool:
+        doc = self.doc
+        if doc is None:
+            return False
+        opt = doc.get("optimizer")
+        if weights == opt.weights:
+            return False
+        new = opt.model_copy(update={"weights": weights})
+        try:
+            doc.validate({"optimizer": new})
+        except ValueError as e:
+            self.w.say(f"Not changed: {e}")
+            self._load_costs()
+            return False
+        self.w.undo_stack.push(QtCommand(SetItem(doc, "optimizer", new, text)))
+        return True
+
+    def set_weight(self, name: str, value: float) -> bool:
+        """One cost weight (one undo step); plans made before are then out of date."""
+        w = self.doc.get("optimizer").weights
+        label = COSTS.get(name, (name,))[0]
+        return self._push_weights(w.model_copy(update={name: float(value)}), f"Cost: {label} {value:g}")
+
+    def reset_weights(self) -> bool:
+        from core.schema import Weights
+
+        return self._push_weights(Weights(), "Costs: defaults")
 
     @property
     def doc(self):
@@ -122,6 +230,7 @@ class PlanPanel(QWidget):
         if doc is None:
             return
         self.max_stations.setValue(doc.get("optimizer").max_stations)
+        self._load_costs()
         zs = z_values(doc)
         self.z_note.setText(
             f"Mount height searched over {len(zs)} levels, {zs[0] * 1000:.0f} to {zs[-1] * 1000:.0f} mm."
@@ -241,6 +350,8 @@ class PlanPanel(QWidget):
         sols = doc.get("results")
         if not 0 <= i < len(sols):
             self.w.view.set_target_colors(None)
+            self._shown = None
+            self._overlays()
             return []
         sol = sols[i]
         pts = doc.get("targets").points
@@ -252,5 +363,57 @@ class PlanPanel(QWidget):
             if 0 <= s < len(colors):
                 by_id[int(pid)] = colors[s]
         self.w.view.set_target_colors(by_id)
+        self._shown = (i, colors)
+        self._overlays()
         self.w.say(f"{sol.label}: {len(sol.stations)} station(s), cost {sol.cost:.3f}")
         return colors
+
+    def coverage(self, sol):
+        """Coverage of ``sol``: along its built paths when the Paths panel holds them, else by target."""
+        from doc import coverage as cv
+        from doc.paths import targets_key
+
+        doc = self.doc
+        res = self.point_results.get(sol.key)
+        pp = getattr(self.w, "paths", None)
+        out = getattr(pp, "out", None)
+        if out is not None and out.key == sol.key and getattr(pp, "_tkey", None) == targets_key(doc):
+            cfg = {int(k): getattr(r, "config", "") or "" for k, r in (res or {}).items()}
+            return cv.from_paths(pp.out_doc, out, cfg), "tool path"
+        return cv.from_targets(doc, sol, res), "nearest target"
+
+    def document_changed(self) -> None:
+        """Another document: nothing of the shown plan stays in the view."""
+        self._shown = None
+        self._overlays()
+
+    def follow(self, item: str) -> None:
+        """Keep the shown plan's colours, coverage and ghosts in step with a changed ``item``."""
+        if self._shown is None:
+            return
+        if item in ("targets", "results"):
+            self.show_plan(self._shown[0])  # colours and areas follow the new points / plans
+        elif item in ("part", "robot", "axis", "tool", "system"):
+            self._overlays()
+
+    def _overlays(self) -> None:
+        """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
+        doc, view = self.doc, self.w.view
+        sols = doc.get("results") if doc is not None else []
+        shown = self._shown if self._shown and self._shown[0] < len(sols) else None
+        if shown is None or not (self.show_markers.isChecked() or self.show_ghosts.isChecked()):
+            view.show_stops()
+        else:
+            from doc.ghosts import stop_poses
+
+            sol = sols[shown[0]]
+            poses = stop_poses(doc, sol, self.point_results.get(sol.key))
+            view.show_stops(poses, shown[1], self.show_markers.isChecked(), self.show_ghosts.isChecked())
+        if shown is None or not self.show_cov.isChecked() or doc.project.part is None:
+            view.show_coverage(None)
+            return
+        from doc.coverage import face_colors
+
+        cov, src = self.coverage(sols[shown[0]])
+        view.show_coverage(cov.mesh, face_colors(cov, shown[1]))
+        self.w.say(f"Coverage by {src}: {len(cov.stops())} stop(s) shown.")

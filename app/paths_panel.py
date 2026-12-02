@@ -237,6 +237,7 @@ class PathsPanel(QWidget):
             self.fmt.setCurrentIndex(self.fmt.findData(fmt))
         self._draw_path()
         self._fill_table()
+        self.w.plan._overlays()  # coverage follows the tool path now
         self.slider.blockSignals(True)
         self.slider.setRange(0, len(out.plan.samples) - 1)
         self.slider.setValue(0)
