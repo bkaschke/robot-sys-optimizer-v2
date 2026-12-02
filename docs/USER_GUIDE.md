@@ -47,6 +47,10 @@ These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+  *Robot settings* (click to open): each joint's min / max and home in degrees (double-click a
+  value; limits can only narrow the robot's own and must keep the home pose inside; *Robot
+  defaults* puts them back) and the speeds the cycle time uses (joint speed / acceleration / jerk,
+  process and approach speed, carrier and lift speed, settle time per stop). Saved with the project.
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
 - **Plan** panel: presets *Quick*, *Thorough*, *Rules only*, *Check only*; the most stops allowed;
   the edge-point check. A plan made before a change is marked out of date in the model tree.

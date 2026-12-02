@@ -86,6 +86,10 @@ class SetupPanel(QWidget):
         f.addRow("Mount", row)
         f.addRow("Plate angle", self.mount_a)
         lay.addWidget(g)
+        from app.robot_settings import RobotSettings
+
+        self.robot_settings = RobotSettings(window)
+        lay.addWidget(self.robot_settings)
 
         g = QGroupBox("External axis")
         f = QFormLayout(g)
@@ -385,6 +389,7 @@ class SetupPanel(QWidget):
         doc = self.doc
         if doc is None:
             return
+        self.robot_settings.refresh()
         self._loading = True
         try:
             r = doc.get("robot")

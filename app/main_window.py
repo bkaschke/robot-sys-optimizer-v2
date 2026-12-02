@@ -338,7 +338,7 @@ class MainWindow(QMainWindow):
             self.tools.document_changed()
         if item in ("targets", "features", "part"):
             self.targets.refresh()
-        if item in ("robot", "axis", "system", "tool", "stayouts"):
+        if item in ("robot", "axis", "system", "tool", "stayouts", "cycle"):
             self.setup.refresh()
         if item in ("robot", "axis", "tool"):
             self.jog.refresh()
