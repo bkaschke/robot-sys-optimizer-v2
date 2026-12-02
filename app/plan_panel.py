@@ -153,6 +153,10 @@ class PlanPanel(QWidget):
 
         self.tool_opt = ToolOptPanel(window, self)
         lay.addWidget(self.tool_opt)
+        from app.tolerance_box import ToleranceBox
+
+        self.tolerance = window.advanced_only(ToleranceBox(window, self))
+        lay.addWidget(self.tolerance)
         self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])

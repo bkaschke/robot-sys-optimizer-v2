@@ -65,6 +65,10 @@ optimization* (plans, checks the points between targets where stops meet, adds t
 as targets and plans again — the targets and plans change in one undo step). The cycle speeds and
 reduced-speed zones of the project are used by every plan.
 
+*Tolerance check of the shown plan* *(advanced, Plan panel)*: moves the part (± mm, ± °) and each
+stop (± mm) at random, *Samples* times, and reports how often every planned point is still reached
+and the weakest points (with the smallest offset at which each failed).
+
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first
 step, plans the best few with the chosen preset and lists them best first. The project changes only
