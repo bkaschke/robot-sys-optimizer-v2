@@ -29,6 +29,7 @@ from app.model_tree import ModelTree
 from app.pick_tools import MODES, PickTools
 from app.plan_panel import PlanPanel
 from app.properties import PropertiesPanel
+from app.quote_panel import QuotePanel
 from app.setup_panel import SetupPanel
 from app.targets_panel import TargetsPanel
 from app.undo import QtCommand
@@ -87,6 +88,7 @@ class MainWindow(QMainWindow):
         self.setup = SetupPanel(self)
         self.jog = JogPanel(self)
         self.plan = PlanPanel(self)
+        self.quote = QuotePanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -96,6 +98,7 @@ class MainWindow(QMainWindow):
             ("Setup", self.setup, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Jog", self.jog, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Plan", self.plan, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Quote", self.quote, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -107,6 +110,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Targets"], self.docks["Setup"])
         self.tabifyDockWidget(self.docks["Setup"], self.docks["Jog"])
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
+        self.tabifyDockWidget(self.docks["Plan"], self.docks["Quote"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
@@ -189,6 +193,8 @@ class MainWindow(QMainWindow):
         for ws, tb in self.toolbars.items():
             tb.setVisible(ws == name)
         self.hint.setText(WORKSPACES[name])
+        if name == "Quote" and "Quote" in getattr(self, "docks", {}):  # the guided steps come with it
+            self.docks["Quote"].raise_()
 
     def set_preset(self, name: str) -> None:
         self.view.apply_graphics(PRESETS[name])
@@ -241,6 +247,7 @@ class MainWindow(QMainWindow):
         self.setup.refresh()
         self.jog.refresh()
         self.plan.refresh()
+        self.quote.document_changed()
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
@@ -254,6 +261,7 @@ class MainWindow(QMainWindow):
             self.jog.refresh()
         if item in ("results", "system", "optimizer", "targets"):
             self.plan.refresh()
+        self.quote.refresh()
         self.tree.rebuild()
         self.props.reload()
 
