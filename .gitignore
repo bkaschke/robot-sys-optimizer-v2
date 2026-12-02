@@ -1,0 +1,14 @@
+*.egg-info/
+*.pyc
+.claude-flow/
+.hive-mind/
+.pytest_cache/
+.ruff_cache/
+.swarm/
+__pycache__/
+cache/
+workspace/
+dist/
+build/
+.superpowers/
+kernel/build/

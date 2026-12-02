@@ -1,0 +1,21 @@
+[project]
+name = "robot-sys-optimizer-v2"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "slow: full plans, tool optimization, path builds",
+    "gui: needs a Qt window (pytest-qt)",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["kernel/build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N"]
+ignore = ["N802", "N803", "N806", "N815"]  # robotics names like T_flange_mount, L, kg_per_m
