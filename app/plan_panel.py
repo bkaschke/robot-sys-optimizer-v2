@@ -143,6 +143,31 @@ class PlanPanel(QWidget):
         )
         self.show_ghosts.toggled.connect(lambda _: self._overlays())
         sf.addWidget(self.show_ghosts)
+        from doc.heatmap import SCORES
+
+        self.score_by = QComboBox()
+        self.score_by.addItem("Stops (coverage)", "stop")
+        for k, (label, unit, _lo, _hi) in SCORES.items():
+            self.score_by.addItem(f"{label} ({unit})", k)
+        self.score_by.setToolTip(
+            "What the part is painted by when the coverage box is ticked: each stop's colour, or a "
+            "score of the shown plan's points (red = poor, green = good)."
+        )
+        self.score_by.currentIndexChanged.connect(lambda _i: self._overlays())
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Paint the part by"))
+        row.addWidget(self.score_by, 1)
+        box = QWidget()
+        box.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        sf.addWidget(window.advanced_only(box))
+        self.show_base_map = QCheckBox("Base placement map (floor)")
+        self.show_base_map.setToolTip(
+            "Colours the floor by how many targets a robot standing there could reach (reachability "
+            "map, no collisions); the blue disc is the best position."
+        )
+        self.show_base_map.toggled.connect(lambda on: self.base_map() if on else self.w.view.show_floor_map())
+        sf.addWidget(window.advanced_only(self.show_base_map))
         lay.addWidget(sg)
         from app.frame_search import FrameSearch
 
@@ -484,6 +509,8 @@ class PlanPanel(QWidget):
         """Another document: nothing of the shown plan stays in the view."""
         self._shown = None
         self._overlays()
+        self.show_base_map.setChecked(False)  # its scores belong to the old cell
+        self.w.view.show_floor_map()
 
     def follow(self, item: str) -> None:
         """Keep the shown plan's colours, coverage and ghosts in step with a changed ``item``."""
@@ -493,6 +520,44 @@ class PlanPanel(QWidget):
             self.show_plan(self._shown[0])  # colours and areas follow the new points / plans
         elif item in ("part", "robot", "axis", "tool", "system"):
             self._overlays()
+
+    def base_map(self, block: bool = False, step_m: float = 0.1) -> bool:
+        """Compute and draw the base placement map (worker thread unless ``block``)."""
+        from doc import heatmap as hm
+
+        doc = self.doc
+        reason = why_not(doc) if doc is not None else "Open a project first."
+        if reason:
+            self.w.say(reason)
+            return False
+        n = len(doc.get("targets").points)
+
+        def job(progress, cancelled):
+            return hm.base_votes(doc, step_m, progress=progress, cancelled=cancelled)
+
+        def draw(v):
+            if not self.show_base_map.isChecked():
+                self.show_base_map.blockSignals(True)
+                self.show_base_map.setChecked(True)
+                self.show_base_map.blockSignals(False)
+            self.w.view.show_floor_map(v.xs, v.ys, hm.vote_rgba(v, n), v.best())
+            self.w.say(hm.vote_text(v, n))
+
+        self.w.busy("Scoring base positions", 0.0)
+        if block:
+            try:
+                draw(job(lambda m, f: None, lambda: False))
+            finally:
+                self.w.idle()
+            return True
+        wk = _Worker(job)
+        wk.progress.connect(lambda m, f: self.w.busy(f"Base placement: {m}", f))
+        wk.finished_ok.connect(draw)
+        wk.failed.connect(lambda msg: self.w.say(f"Base placement failed: {msg}"))
+        wk.finished.connect(self.w.idle)
+        self._map_worker = wk
+        wk.start()
+        return True
 
     def _overlays(self) -> None:
         """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
@@ -509,6 +574,29 @@ class PlanPanel(QWidget):
             view.show_stops(poses, shown[1], self.show_markers.isChecked(), self.show_ghosts.isChecked())
         if shown is None or not self.show_cov.isChecked() or doc.project.part is None:
             view.show_coverage(None)
+            return
+        what = self.score_by.currentData() if self.w.advanced else "stop"
+        if what != "stop":
+            from doc import heatmap as hm
+
+            sol = sols[shown[0]]
+            tol = getattr(self.tolerance, "result", None)
+            tol = tol if tol is not None and getattr(tol, "key", "") == sol.key else None
+            scores = hm.point_scores(self.point_results.get(sol.key) or {}, what, tol)
+            mesh, rgb = hm.part_colors(doc, scores, what)
+            view.show_coverage(mesh, rgb)
+            label, unit, lo, hi = hm.SCORES[what]
+            self.w.say(
+                f"{label}: red {lo:g} {unit} or less, green {hi:g} {unit} or more"
+                + (
+                    ""
+                    if scores
+                    else " (nothing to show: run the tolerance check first)"
+                    if what == "tolerance"
+                    else ""
+                )
+                + "."
+            )
             return
         from doc.coverage import face_colors
 

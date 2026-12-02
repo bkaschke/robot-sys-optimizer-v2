@@ -240,6 +240,47 @@ class Viewport(QWidget):
             part.SetVisibility(self.visible["part"] and not self.isolated)
         self.plotter.render()
 
+    @property
+    def floor_map_actor(self):
+        return getattr(self, "_floor_map", None)
+
+    def show_floor_map(self, xs=None, ys=None, rgba=None, best=None) -> None:
+        """A coloured floor grid (base placement scores): cell colours ``rgba`` (ny, nx, 4) on the
+        grid xs x ys (m) just above the floor, the best position marked; None clears."""
+        import pyvista as pv
+
+        for name in ("_floor_map", "_floor_best"):
+            old = getattr(self, name, None)
+            if old is not None:
+                self.plotter.remove_actor(old, render=False)
+            setattr(self, name, None)
+        if rgba is not None and len(xs) > 1 and len(ys) > 1:
+            dx, dy = float(xs[1] - xs[0]), float(ys[1] - ys[0])
+            grid = pv.ImageData(
+                dimensions=(len(xs) + 1, len(ys) + 1, 1),
+                spacing=(dx, dy, 1.0),
+                origin=(float(xs[0]) - dx / 2, float(ys[0]) - dy / 2, 0.003),
+            )
+            grid.cell_data["rgba"] = np.asarray(rgba, np.uint8).reshape(-1, 4)
+            self._floor_map = self.plotter.add_mesh(
+                grid,
+                scalars="rgba",
+                rgba=True,
+                reset_camera=False,
+                render=False,
+                pickable=False,
+                lighting=False,
+                show_scalar_bar=False,
+            )
+            if best is not None:
+                m = pv.Cylinder(
+                    center=(best[0], best[1], 0.01), direction=(0, 0, 1), radius=0.08, height=0.01
+                )
+                self._floor_best = self.plotter.add_mesh(
+                    m, color="#1565c0", reset_camera=False, render=False, pickable=False
+                )
+        self.plotter.render()
+
     def stop_actors(self, kind: str) -> list:
         """Actors of the shown stops: ``kind`` "markers" or "ghosts"."""
         return list(getattr(self, "_stop_actors", {}).get(kind, []))

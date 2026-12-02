@@ -69,6 +69,11 @@ reduced-speed zones of the project are used by every plan.
 stop (± mm) at random, *Samples* times, and reports how often every planned point is still reached
 and the weakest points (with the smallest offset at which each failed).
 
+*Show on the part* *(advanced)*: *Paint the part by* a score of the shown plan's points instead of
+the stop colours (clearance, manipulability, joint-limit margin, tolerance reach rate; red = poor,
+green = good), and *Base placement map*: the floor coloured by how many targets a robot standing
+there could reach (reachability map, no collisions), the best position marked blue.
+
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first
 step, plans the best few with the chosen preset and lists them best first. The project changes only
