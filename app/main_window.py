@@ -87,10 +87,10 @@ class MainWindow(QMainWindow):
         self.builder = BuilderPanel(self)
         self.study = StudyPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
+        self.tree.properties_requested.connect(self.show_properties)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
-            ("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Targets", self.targets, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Setup", self.setup, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Jog", self.jog, Qt.DockWidgetArea.RightDockWidgetArea),
@@ -107,7 +107,6 @@ class MainWindow(QMainWindow):
             dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
             self.addDockWidget(area, dock)
             self.docks[title] = dock
-        self.tabifyDockWidget(self.docks["Properties"], self.docks["Targets"])
         self.tabifyDockWidget(self.docks["Targets"], self.docks["Setup"])
         self.tabifyDockWidget(self.docks["Setup"], self.docks["Jog"])
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
@@ -408,5 +407,25 @@ class MainWindow(QMainWindow):
         if item_id.startswith("targets/"):
             self.targets.select_group(item_id.split("/", 1)[1])
             self.docks["Targets"].raise_()
-        elif item_id in ("part", "robot"):
-            self.docks["Properties"].raise_()
+
+    def show_properties(self, item_id: str) -> None:
+        """Right-click > Properties... in the model tree: the item's properties in a window that
+        stays open beside the view (not modal) and follows later picks."""
+        from PySide6.QtWidgets import QDialog
+
+        if not hasattr(self, "props_dialog"):
+            d = QDialog(self)
+            d.setModal(False)
+            lay = QVBoxLayout(d)
+            lay.addWidget(self.props)
+            d.resize(360, 320)
+            self.props_dialog = d
+        top = item_id.split("/", 1)[0]
+        name = {"axis": "External axis", "stayouts": "Stay-out zones"}.get(top, top.capitalize())
+        self.props.show_item(item_id)
+        self.props.show()
+        self.props_dialog.setWindowTitle(
+            f"Properties: {name}" + (f" {item_id.split('/', 1)[1]}" if "/" in item_id else "")
+        )
+        self.props_dialog.show()
+        self.props_dialog.raise_()

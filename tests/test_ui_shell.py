@@ -47,3 +47,23 @@ def test_walkthrough_raises_quote(win, qtbot):
     win.walk.set_on(True)
     qtbot.waitUntil(lambda: not win.docks["Quote"].visibleRegion().isEmpty(), timeout=2000)
     win.walk.set_on(False)
+
+
+def test_properties_from_tree_context_menu(win):
+    assert "Properties" not in win.docks
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    acts = {a.text(): a for a in win.tree.context_actions("part")}
+    assert "Properties..." in acts
+    acts["Properties..."].trigger()
+    dlg = win.props_dialog
+    assert dlg.isVisible() and not dlg.isModal() and win.props.item == "part"
+    assert "Part" in dlg.windowTitle()
+    n = win.undo_stack.count()
+    win.props.fields["x"].setValue(win.props.fields["x"].value() + 10.0)
+    assert win.undo_stack.count() == n + 1
+    {a.text(): a for a in win.tree.context_actions("robot")}["Properties..."].trigger()
+    assert win.props.item == "robot" and "Robot" in dlg.windowTitle()
+    hide = {a.text(): a for a in win.tree.context_actions("part")}.get("Hide")
+    assert hide is not None
+    hide.trigger()
+    assert not win.view.part_actor.GetVisibility()

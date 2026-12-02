@@ -16,6 +16,8 @@ walkthrough* highlights the next thing to do.
 - The window has the **model tree** (left), the **3D view** (centre) and the **panels** (right,
   as tabs: Quote, Plan, Paths, Builder, ...). One toolbar holds the views and the Orbit / Face
   mouse tools.
+- **Right-click** an item in the model tree for *Properties...* (its position and a summary, in a
+  window that stays open and follows the items you pick) and *Show* / *Hide*.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
