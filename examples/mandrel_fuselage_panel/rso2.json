@@ -1,0 +1,39 @@
+{
+  "format": "rso2",
+  "version": 1,
+  "studies": {},
+  "features": {},
+  "system": {
+    "kind": "gantry",
+    "drive": "omni",
+    "lift": "separate",
+    "z_range": null,
+    "when": {}
+  },
+  "extras": {
+    "changer": {
+      "tools": [],
+      "allowed": {},
+      "rack_xyz": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "change_s": 15.0
+    },
+    "feedback": {
+      "rows": [],
+      "source": "",
+      "plan": ""
+    },
+    "markers": {
+      "kind": "apriltag_36h11",
+      "size_mm": 150.0,
+      "offset_xy_mm": [
+        0.0,
+        -600.0
+      ],
+      "first_id": 0
+    }
+  }
+}

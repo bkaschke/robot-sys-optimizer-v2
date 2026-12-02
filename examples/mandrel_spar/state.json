@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "inputs": "1f7804da0d9c",
+  "results": [],
+  "compared": [],
+  "work": {
+    "q": null,
+    "selection_mesh": null,
+    "selection": [],
+    "feasibility": [],
+    "result_points": {},
+    "ui": {},
+    "stamps": {},
+    "steps": {}
+  }
+}
