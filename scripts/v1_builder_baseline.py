@@ -35,7 +35,13 @@ STEPS = {
         "probe_rail",
         [
             Part(name="rail", stage="fixed", shape="box", size=(6.0, 0.4, 0.2), stretch="x"),
-            Part(name="carriage", stage="carriage", shape="box", size=(0.6, 0.6, 0.1), pose=Pose(xyz=(0, 0, 0.2))),  # noqa: E501
+            Part(
+                name="carriage",
+                stage="carriage",
+                shape="box",
+                size=(0.6, 0.6, 0.1),
+                pose=Pose(xyz=(0, 0, 0.2)),
+            ),
         ],
         [],
         {"x": (-2.5, 2.5)},
@@ -46,7 +52,13 @@ STEPS = {
         "probe_gantry",
         [
             Part(name="beam", stage="bridge", shape="box", size=(0.3, 5.0, 0.3), pose=Pose(xyz=(0, 0, 3.0))),
-            Part(name="carriage", stage="carriage", shape="box", size=(0.5, 0.5, 0.2), pose=Pose(xyz=(0, 0, 2.8))),  # noqa: E501
+            Part(
+                name="carriage",
+                stage="carriage",
+                shape="box",
+                size=(0.5, 0.5, 0.2),
+                pose=Pose(xyz=(0, 0, 2.8)),
+            ),
         ],
         [],
         {"x": (-3.0, 3.0), "y": (-2.0, 2.0)},
