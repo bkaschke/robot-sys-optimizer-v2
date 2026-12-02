@@ -37,6 +37,9 @@ VIEWS = {  # name -> (direction the camera looks along, view up)
 
 
 class Viewport(QWidget):
+    q = None  # jogged joints (rad); None: the robot's home
+    axis_v: dict | None = None  # jogged external axis values; None: where the base is saved
+
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
@@ -60,6 +63,7 @@ class Viewport(QWidget):
 
     def set_document(self, doc) -> None:
         self.doc = doc
+        self.q = self.axis_v = None  # jog state belongs to one document
         for k in DRAWN:
             self._draw(k)
         self._draw_floor()
@@ -104,6 +108,8 @@ class Viewport(QWidget):
                 self._draw("part")
                 self._draw("targets")
         elif item in ("robot", "tool", "axis"):
+            if item == "axis":
+                self.axis_v = None
             for k in ("robot", "tool", "axis"):
                 self._draw(k)
         elif item in DRAWN:
@@ -193,7 +199,60 @@ class Viewport(QWidget):
         self._part_actor = a
         self._apply_edges()
 
+    # --- pose state (jog: view state, not saved) ------------------------------------------
+
+    def joints(self):
+        """Joints drawn (rad): the jogged ones, else the robot's home."""
+        doc = self.doc
+        r = doc.robot_model() if doc is not None else None
+        if r is None:
+            return None
+        if self.q is not None and len(self.q) == r.nq:
+            return np.asarray(self.q, float)
+        return doc.home_q()
+
+    def T_base(self) -> np.ndarray:
+        """Robot base pose drawn: on the carriage at the jogged axis values, else the saved one."""
+        doc = self.doc
+        if self.axis_v is not None:
+            try:
+                c = doc.carrier()
+            except Exception:  # noqa: BLE001
+                c = None
+            if c is not None and c.kind != "static":
+                return c.T_world_base(c.clip(self.axis_v))
+        return doc.T_world_base()
+
+    def set_joints(self, q) -> None:
+        self.q = None if q is None else np.asarray(q, float)
+        self._pose_robot()
+        self.plotter.render()
+
+    def set_axis(self, values: dict | None) -> None:
+        self.axis_v = None if values is None else dict(values)
+        self._draw("axis")
+        self._pose_robot()
+        self.plotter.render()
+
+    def _pose_robot(self) -> None:
+        """Move the drawn robot links and tool to the current joints and base (no reload)."""
+        geo = getattr(self, "_robot_geo", None)
+        doc = self.doc
+        if geo is None or doc is None:
+            return
+        r, gm, gd, data, T_univ_base, links = geo
+        q = self.joints()
+        pin.forwardKinematics(r.model, data, np.asarray(q, float))
+        pin.updateGeometryPlacements(r.model, data, gm, gd)
+        T_world_univ = self.T_base() @ np.linalg.inv(T_univ_base)
+        for gid, a in links:
+            a.user_matrix = T_world_univ @ np.asarray(gd.oMg[gid].homogeneous)
+        T_world_flange = self.T_base() @ r.fk(q)
+        for a, T_flange_link in getattr(self, "_tool_links", []):
+            a.user_matrix = T_world_flange @ T_flange_link
+
     def _draw_robot(self, doc) -> None:
+        self._robot_geo = None
         r = doc.robot_model()
         if r is None:
             return
@@ -203,31 +262,29 @@ class Viewport(QWidget):
         data = r.model.createData()
         pin.framesForwardKinematics(r.model, data, pin.neutral(r.model))
         T_univ_base = np.asarray(data.oMf[r.base_frame_id].homogeneous)
-        q = doc.home_q()
-        pin.forwardKinematics(r.model, data, np.asarray(q, float))
-        pin.updateGeometryPlacements(r.model, data, gm, gd)
-        T_world_univ = doc.T_world_base() @ np.linalg.inv(T_univ_base)
+        links = []
         for gid, go in enumerate(gm.geometryObjects):
             m = load_visual(getattr(go, "meshPath", ""), go.meshScale)
             if m is not None:
-                T = T_world_univ @ np.asarray(gd.oMg[gid].homogeneous)
-                self._add("robot", to_pv(m), T, color=ROBOT_COLOR, specular=0.35, specular_power=20)
+                a = self._add(
+                    "robot", to_pv(m), np.eye(4), color=ROBOT_COLOR, specular=0.35, specular_power=20
+                )
+                links.append((gid, a))
+        self._robot_geo = (r, gm, gd, data, T_univ_base, links)
+        self._pose_robot()
 
     def _draw_tool(self, doc) -> None:
+        self._tool_links = []
         tm, r = doc.tool_model(), doc.robot_model()
         if tm is None or r is None:
             return
-        T_world_flange = doc.T_world_base() @ r.fk(doc.home_q())
         T_fh = tm.T_flange_head()
         for hl in tm.links:
-            self._add(
-                "tool",
-                to_pv(hl.mesh),
-                T_world_flange @ T_fh @ hl.T_head_link,
-                color=TOOL_COLOR,
-                specular=0.35,
-                specular_power=20,
+            a = self._add(
+                "tool", to_pv(hl.mesh), np.eye(4), color=TOOL_COLOR, specular=0.35, specular_power=20
             )
+            self._tool_links.append((a, T_fh @ hl.T_head_link))
+        self._pose_robot()
 
     def _draw_axis(self, doc) -> None:
         try:
@@ -237,7 +294,7 @@ class Viewport(QWidget):
         if c.kind == "static":  # a pedestal / riser: carriage bodies under the fixed robot base
             bodies = c._bodies("carriage", c.T_world_carriage({})) + c._bodies("lift", c.T_world_carriage({}))
         else:
-            v = c.clip(c.values_for_base(doc.T_world_base()))
+            v = c.clip(self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
             bodies = c.moving_bodies(v) + c.static_bodies()
         for b in bodies:
             self._add("axis", to_pv(b.mesh), b.T, color=CARRIER_COLOR, opacity=0.9, pickable=False)
