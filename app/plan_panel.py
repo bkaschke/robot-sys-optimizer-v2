@@ -143,6 +143,11 @@ class PlanPanel(QWidget):
         self.show_ghosts.toggled.connect(lambda _: self._overlays())
         sf.addWidget(self.show_ghosts)
         lay.addWidget(sg)
+        from app.frame_search import FrameSearch
+
+        self.frames = FrameSearch(window, self)
+        self.frame_btn, self.frame_table = self.frames.btn, self.frames.table
+        lay.addWidget(self.frames)
         self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
@@ -225,8 +230,16 @@ class PlanPanel(QWidget):
     def doc(self):
         return self.w.doc
 
+    def find_frames(self, block: bool = False, settings=None) -> bool:
+        return self.frames.run(block, settings)
+
+    def use_frame(self, i: int) -> bool:
+        return self.frames.use(i)
+
     def refresh(self) -> None:
         doc = self.doc
+        if hasattr(self, "frames"):
+            self.frames.update_state()
         if doc is None:
             return
         self.max_stations.setValue(doc.get("optimizer").max_stations)

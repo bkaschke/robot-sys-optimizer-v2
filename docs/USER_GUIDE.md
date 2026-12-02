@@ -43,6 +43,12 @@ needs.
 
 ## Placing and planning
 
+*Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
+(standoff from the part, along / across it, mount height), scores each like the planner's first
+step, plans the best few with the chosen preset and lists them best first. The project changes only
+when you double-click a position (or *Use this position*): the axis moves there, the robot rides
+along and the position's plans come with it — one undo step.
+
 These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
