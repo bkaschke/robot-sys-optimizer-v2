@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from app.graphics import PRESETS, load_settings, save_settings
 from app.jog_panel import JogPanel
 from app.model_tree import ModelTree
+from app.paths_panel import PathsPanel
 from app.pick_tools import MODES, PickTools
 from app.plan_panel import PlanPanel
 from app.properties import PropertiesPanel
@@ -89,6 +90,7 @@ class MainWindow(QMainWindow):
         self.jog = JogPanel(self)
         self.plan = PlanPanel(self)
         self.quote = QuotePanel(self)
+        self.paths = PathsPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -99,6 +101,7 @@ class MainWindow(QMainWindow):
             ("Jog", self.jog, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Plan", self.plan, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Quote", self.quote, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Paths", self.paths, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -111,6 +114,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Setup"], self.docks["Jog"])
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
         self.tabifyDockWidget(self.docks["Plan"], self.docks["Quote"])
+        self.tabifyDockWidget(self.docks["Quote"], self.docks["Paths"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
@@ -193,8 +197,9 @@ class MainWindow(QMainWindow):
         for ws, tb in self.toolbars.items():
             tb.setVisible(ws == name)
         self.hint.setText(WORKSPACES[name])
-        if name == "Quote" and "Quote" in getattr(self, "docks", {}):  # the guided steps come with it
-            self.docks["Quote"].raise_()
+        dock = {"Quote": "Quote", "Paths & Programs": "Paths"}.get(name)
+        if dock and dock in getattr(self, "docks", {}):  # a workspace's own panel comes with it
+            self.docks[dock].raise_()
 
     def set_preset(self, name: str) -> None:
         self.view.apply_graphics(PRESETS[name])
@@ -248,6 +253,7 @@ class MainWindow(QMainWindow):
         self.jog.refresh()
         self.plan.refresh()
         self.quote.document_changed()
+        self.paths.clear()
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
@@ -262,6 +268,8 @@ class MainWindow(QMainWindow):
         if item in ("results", "system", "optimizer", "targets"):
             self.plan.refresh()
         self.quote.refresh()
+        if item in ("results", "targets"):
+            self.paths.document_changed(item)
         self.tree.rebuild()
         self.props.reload()
 

@@ -40,6 +40,7 @@ class Viewport(QWidget):
     q = None  # jogged joints (rad); None: the robot's home
     axis_v: dict | None = None  # jogged external axis values; None: where the base is saved
     target_colors: dict | None = None  # point id -> colour (a shown plan's stations)
+    base_T: np.ndarray | None = None  # base pose of a played path sample (overrides the axis)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -64,7 +65,7 @@ class Viewport(QWidget):
 
     def set_document(self, doc) -> None:
         self.doc = doc
-        self.q = self.axis_v = self.target_colors = None  # view state belongs to one document
+        self.q = self.axis_v = self.target_colors = self.base_T = None  # view state of one document
         for k in DRAWN:
             self._draw(k)
         self._draw_floor()
@@ -215,6 +216,8 @@ class Viewport(QWidget):
     def T_base(self) -> np.ndarray:
         """Robot base pose drawn: on the carriage at the jogged axis values, else the saved one."""
         doc = self.doc
+        if self.base_T is not None:
+            return self.base_T
         if self.axis_v is not None:
             try:
                 c = doc.carrier()
@@ -225,11 +228,24 @@ class Viewport(QWidget):
         return doc.T_world_base()
 
     def set_joints(self, q) -> None:
+        self.base_T = None  # jogging ends a played path pose
         self.q = None if q is None else np.asarray(q, float)
         self._pose_robot()
         self.plotter.render()
 
+    def show_sample(self, q, carrier: dict | None, T_world_base) -> None:
+        """A path sample (playback): joints, carrier values and base pose; all None: back to the
+        saved cell."""
+        self.base_T = None if T_world_base is None else np.asarray(T_world_base, float)
+        if q is not None or T_world_base is None:
+            self.q = None if q is None else np.asarray(q, float)
+        self.axis_v = None if carrier is None else dict(carrier)
+        self._draw("axis")
+        self._pose_robot()
+        self.plotter.render()
+
     def set_axis(self, values: dict | None) -> None:
+        self.base_T = None  # jogging the axis ends a played path pose
         self.axis_v = None if values is None else dict(values)
         self._draw("axis")
         self._pose_robot()

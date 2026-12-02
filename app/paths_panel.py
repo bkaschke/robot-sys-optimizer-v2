@@ -1,0 +1,356 @@
+"""The Paths & Programs panel (design phase 7): build the paths of a plan in a worker thread, play
+them back on the robot, export robot programs and see the cycle time per stop. Built paths are not
+saved; they are dropped when the plan or the targets change."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QSlider,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.path_view import PathView
+from app.plan_panel import _Worker
+from doc.paths import PathSettings, build_paths, targets_key, why_not_paths
+from doc.programs import FORMAT_LABELS, KINDS, cycle_csv, cycle_table, export_program, program_format
+
+FPS = 30
+
+
+class PathsPanel(QWidget):
+    def __init__(self, window):
+        super().__init__()
+        self.w = window
+        self.out = None
+        self._worker = None
+        self.path_view = PathView(window.view)
+        self._clock = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(int(1000 / FPS))
+        self._timer.timeout.connect(self._tick)
+        lay = QVBoxLayout(self)
+
+        g = QGroupBox("Build")
+        f = QFormLayout(g)
+        self.step = QDoubleSpinBox()
+        self.step.setRange(1, 500)
+        self.step.setValue(20)
+        self.step.setSuffix(" mm")
+        self.step.setToolTip("Distance between path samples along the surface.")
+        f.addRow("Sample step", self.step)
+        self.home = QCheckBox("Home between stops")
+        self.home.setChecked(True)
+        self.drive = QCheckBox("Drive the carrier between stops")
+        self.drive.setChecked(True)
+        self.motion = QCheckBox("Check moves between samples")
+        self.motion.setChecked(True)
+        self.motion.setToolTip("Collision check of the arm sweeping between samples (slower).")
+        for c in (self.home, self.drive, self.motion):
+            f.addRow(c)
+        row = QHBoxLayout()
+        self.build_btn = QPushButton("Build paths")
+        self.build_btn.setToolTip("Paths of the plan chosen in the Plan panel.")
+        self.build_btn.clicked.connect(lambda: self.build())
+        self.stop_btn = QPushButton("Cancel")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self.cancel)
+        row.addWidget(self.build_btn)
+        row.addWidget(self.stop_btn)
+        f.addRow(row)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        f.addRow(self.bar)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        f.addRow(self.status)
+        lay.addWidget(g)
+
+        g = QGroupBox("Playback")
+        v = QVBoxLayout(g)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, 0)
+        self.slider.valueChanged.connect(self.go_to)
+        v.addWidget(self.slider)
+        row = QHBoxLayout()
+        self.play_btn = QPushButton("Play")
+        self.play_btn.clicked.connect(self.toggle)
+        self.speed = QComboBox()
+        for x in (0.5, 1.0, 2.0, 5.0, 10.0):
+            self.speed.addItem(f"{x:g}x", x)
+        self.speed.setCurrentIndex(1)
+        self.speed.setToolTip("Playback speed against the cycle time.")
+        self.sample_info = QLabel()
+        row.addWidget(self.play_btn)
+        row.addWidget(self.speed)
+        row.addWidget(self.sample_info, 1)
+        v.addLayout(row)
+        lay.addWidget(g)
+
+        g = QGroupBox("Program and cycle time")
+        v = QVBoxLayout(g)
+        row = QHBoxLayout()
+        self.fmt = QComboBox()
+        for k, label in FORMAT_LABELS.items():
+            self.fmt.addItem(label, k)
+        b = QPushButton("Export program...")
+        b.clicked.connect(lambda: self.export_program())
+        row.addWidget(self.fmt, 1)
+        row.addWidget(b)
+        v.addLayout(row)
+        self.table = QTableWidget(0, len(KINDS) + 2)
+        self.table.setHorizontalHeaderLabels(["Stop", *[k.capitalize() for k in KINDS], "Total (s)"])
+        self.table.verticalHeader().setVisible(False)
+        v.addWidget(self.table, 1)
+        b = QPushButton("Export CSV...")
+        b.clicked.connect(lambda: self.export_csv())
+        v.addWidget(b)
+        lay.addWidget(g, 1)
+        self._enable()
+
+    @property
+    def doc(self):
+        return self.w.doc
+
+    def _enable(self) -> None:
+        on = self.out is not None
+        for wdg in (self.slider, self.play_btn):
+            wdg.setEnabled(on)
+
+    def settings(self) -> PathSettings:
+        return PathSettings(
+            step_mm=self.step.value(),
+            home=self.home.isChecked(),
+            drive=self.drive.isChecked(),
+            motion_check=self.motion.isChecked(),
+        )
+
+    def selected_plan(self):
+        sols = self.doc.get("results") if self.doc is not None else []
+        if not sols:
+            return None, None
+        rows = {i.row() for i in self.w.plan.table.selectedItems()}
+        sol = sols[min(rows)] if rows and min(rows) < len(sols) else sols[0]
+        return sol, self.w.plan.point_results.get(sol.key)
+
+    # --- build ----------------------------------------------------------------------------------
+
+    def build(self, block: bool = False) -> bool:
+        doc = self.doc
+        if doc is None:
+            self.w.say("Open a project first.")
+            return False
+        sol, res = self.selected_plan()
+        reason = why_not_paths(doc, sol, res)
+        if reason:
+            self.w.say(reason)
+            self.status.setText(reason)
+            return False
+        settings = self.settings()
+
+        def job(progress, cancelled):
+            return build_paths(doc, sol, res, settings, lambda f: progress("building paths", f), cancelled)
+
+        self.pause()
+        if block:
+            self._finished(job(self._progress, lambda: False))
+            return True
+        self._worker = _Worker(job)
+        self._worker.progress.connect(self._progress)
+        self._worker.finished_ok.connect(self._finished)
+        self._worker.failed.connect(self._failed)
+        self.build_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.status.setText("Building paths…")
+        self._worker.start()
+        return True
+
+    def cancel(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel = True
+            self.status.setText("Cancelling…")
+
+    def _progress(self, msg: str, f: float) -> None:
+        self.bar.setValue(int(1000 * max(0.0, min(1.0, f))))
+        self.status.setText(f"{msg} {100 * f:.0f} %")
+
+    def _done(self) -> None:
+        self.build_btn.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+        self._worker = None
+
+    def _failed(self, msg: str) -> None:
+        self._done()
+        text = "Cancelled." if "Cancelled" in msg else f"Path build failed: {msg}"
+        self.status.setText(text)
+        self.w.say(text)
+
+    def _finished(self, out) -> None:
+        self._done()
+        if self.doc is None or out.targets_key != targets_key(self.doc):
+            self.status.setText("The targets changed while building: build again.")
+            return
+        self.out = out
+        self.bar.setValue(1000)
+        counts = {k: v for k, v in out.plan.counts().items() if v}
+        issues = ", ".join(f"{v} {k}" for k, v in counts.items()) or "no issues"
+        text = f"{len(out.plan.samples)} samples, {issues}; cycle time {out.cycle['total']:.0f} s."
+        if out.home_note:
+            text += f" {out.home_note}"
+        self.status.setText(text)
+        self.w.say(text)
+        fmt = program_format(self.doc)
+        if fmt is not None:
+            self.fmt.setCurrentIndex(self.fmt.findData(fmt))
+        self._draw_path()
+        self._fill_table()
+        self.slider.blockSignals(True)
+        self.slider.setRange(0, len(out.plan.samples) - 1)
+        self.slider.setValue(0)
+        self.slider.blockSignals(False)
+        self._enable()
+        self.go_to(0)
+
+    def _draw_path(self) -> None:
+        runs = []
+        for st in self.out.plan.stations:
+            P = [s.T_part_tcp[:3, 3] for s in st.samples if s.kind in ("", "lift", "retreat")]
+            if P:
+                runs.append(np.array(P))
+        m = self.doc.part_mesh()
+        self.path_view.show(runs, float(np.linalg.norm(m.extents)) if m is not None else 1.0)
+
+    def _fill_table(self) -> None:
+        rows = cycle_table(self.doc, self.out)
+        self.table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            for c, key in enumerate(("stop", *KINDS, "total")):
+                v = r[key]
+                self.table.setItem(i, c, QTableWidgetItem(v if isinstance(v, str) else f"{v:.1f}"))
+        self.table.resizeColumnsToContents()
+
+    def document_changed(self, item: str | None = None) -> None:
+        """Drop the paths when their plan or targets are gone."""
+        if self.out is None:
+            return
+        doc = self.doc
+        keys = {s.key for s in doc.get("results")} if doc is not None else set()
+        if doc is None or self.out.key not in keys or self.out.targets_key != targets_key(doc):
+            self.clear()
+
+    def clear(self) -> None:
+        self.pause()
+        self.out = None
+        self.path_view.clear()
+        self.table.setRowCount(0)
+        self.slider.blockSignals(True)
+        self.slider.setRange(0, 0)
+        self.slider.blockSignals(False)
+        self.sample_info.setText("")
+        self.status.setText("")
+        self._enable()
+        self.w.view.show_sample(None, None, None)
+
+    # --- playback -------------------------------------------------------------------------------
+
+    def go_to(self, i: int) -> None:
+        if self.out is None:
+            return
+        samples = self.out.plan.samples
+        i = int(max(0, min(i, len(samples) - 1)))
+        s = samples[i]
+        st = next(x for x in self.out.plan.stations if x.station == s.station)
+        T = s.T_world_base if s.T_world_base is not None else st.T_world_base
+        carrier = s.carrier if s.carrier is not None else st.carrier
+        self.w.view.show_sample(s.q, carrier or None, T)
+        t = self.out.times[i] if i < len(self.out.times) else 0.0
+        self.sample_info.setText(f"stop {st.station + 1} · {t:.1f} s" + (f" · {s.issue}" if s.issue else ""))
+        if self.slider.value() != i:
+            self.slider.blockSignals(True)
+            self.slider.setValue(i)
+            self.slider.blockSignals(False)
+
+    def toggle(self) -> None:
+        if self._timer.isActive():
+            self.pause()
+            return
+        if self.out is None:
+            return
+        i = self.slider.value()
+        if i >= len(self.out.plan.samples) - 1:
+            i = 0
+        self._clock = self.out.times[i]
+        self._timer.start()
+        self.play_btn.setText("Pause")
+
+    def pause(self) -> None:
+        self._timer.stop()
+        self.play_btn.setText("Play")
+
+    def _tick(self) -> None:
+        times = self.out.times if self.out is not None else []
+        if not times:
+            self.pause()
+            return
+        self._clock += self.speed.currentData() / FPS
+        i = int(np.searchsorted(times, self._clock))
+        if i >= len(times) - 1:
+            self.go_to(len(times) - 1)
+            self.pause()
+            return
+        self.go_to(i)
+
+    # --- exports --------------------------------------------------------------------------------
+
+    def _folder(self, folder, title: str) -> Path | None:
+        if folder is not None:
+            return Path(folder)
+        doc = self.doc
+        if doc.folder is not None and not self.w.is_example:
+            return doc.folder / "programs"
+        d = QFileDialog.getExistingDirectory(self, title)
+        return Path(d) if d else None
+
+    def export_program(self, folder: Path | None = None) -> Path | None:
+        if self.out is None:
+            self.w.say("Build the paths first.")
+            return None
+        folder = self._folder(folder, "Folder for the program")
+        if folder is None:
+            return None
+        try:
+            path = export_program(self.doc, self.out, self.fmt.currentData(), folder)
+        except ValueError as e:
+            self.w.say(f"Cannot write the program: {e}")
+            return None
+        self.w.say(f"Program written: {path}")
+        return path
+
+    def export_csv(self, folder: Path | None = None) -> Path | None:
+        if self.out is None:
+            self.w.say("Build the paths first.")
+            return None
+        folder = self._folder(folder, "Folder for the cycle time CSV")
+        if folder is None:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "cycle_time.csv"
+        path.write_text(cycle_csv(cycle_table(self.doc, self.out)), encoding="utf-8")
+        self.w.say(f"Cycle time written: {path}")
+        return path
