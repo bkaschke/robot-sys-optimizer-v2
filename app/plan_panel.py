@@ -107,6 +107,7 @@ class PlanPanel(QWidget):
         self.z_note = QLabel()
         self.z_note.setWordWrap(True)
         f.addRow(self.z_note)
+        f.addRow(self._advanced_box(window))
         row = QHBoxLayout()
         self.run_btn = QPushButton("Plan")
         self.run_btn.clicked.connect(lambda: self.run())
@@ -269,8 +270,67 @@ class PlanPanel(QWidget):
 
     # --- running ------------------------------------------------------------------------------
 
+    def _advanced_box(self, window):
+        """v1's station planner options, shown in Advanced mode only."""
+        from PySide6.QtWidgets import QDoubleSpinBox
+
+        from opt.methods import METHODS
+
+        self.adv = QGroupBox("Advanced planner settings")
+        f = QFormLayout(self.adv)
+
+        def combo(slot):
+            c = QComboBox()
+            for m in METHODS[slot]:
+                c.addItem(m.name, m.key)
+                c.setItemData(c.count() - 1, m.short, 3)
+            return c
+
+        self.refine = combo("station_refine")
+        self.refine.setToolTip("How each stop's position is fine-tuned after the first cover.")
+        f.addRow("Refinement", self.refine)
+        self.objective = combo("station_objective")
+        self.objective.setToolTip(
+            "Weighted: cheapest plan first. Pareto: the trade-off plans (stops, cycle, clearance). "
+            "Robust: plans scored by their worst case under part / stop tolerance."
+        )
+        f.addRow("Objective", self.objective)
+        self.step = QDoubleSpinBox()
+        self.step.setRange(20, 1000)
+        self.step.setValue(100)
+        self.step.setSuffix(" mm")
+        self.step.setToolTip("Spacing of the candidate base positions (smaller: finer, slower).")
+        f.addRow("Candidate grid", self.step)
+        self.zoning = QCheckBox("Group points into arm-configuration zones")
+        self.zoning.setChecked(True)
+        f.addRow(self.zoning)
+        self.areas = QCheckBox("Each stop's points one connected area")
+        self.areas.setChecked(True)
+        f.addRow(self.areas)
+        self.require_all = QCheckBox("Must reach every point")
+        f.addRow(self.require_all)
+        self.require_one = QCheckBox("Must keep one arm configuration per group")
+        f.addRow(self.require_one)
+        self.include_edges = QCheckBox("Include edge points in the optimization")
+        self.include_edges.setToolTip(
+            "Plans, checks the points between targets where stops meet, adds the ones not reached "
+            "as targets and plans again, so the plan must reach them too."
+        )
+        f.addRow(self.include_edges)
+        return window.advanced_only(self.adv)
+
     def request(self) -> PlanRequest:
-        return PlanRequest(preset=self.preset.currentData(), max_stations=self.max_stations.value())
+        req = PlanRequest(preset=self.preset.currentData(), max_stations=self.max_stations.value())
+        if self.w.advanced:
+            req.refine = self.refine.currentData()
+            req.objective = self.objective.currentData()
+            req.step_mm = self.step.value()
+            req.zoning = self.zoning.isChecked()
+            req.areas = self.areas.isChecked()
+            req.require_all = self.require_all.isChecked()
+            req.require_one_config = self.require_one.isChecked()
+            req.include_edges = self.include_edges.isChecked()
+        return req
 
     def run(self, block: bool = False) -> bool:
         doc = self.doc
@@ -286,6 +346,16 @@ class PlanPanel(QWidget):
             if doc.get("changer").tools:  # several end effectors (design 7.7)
                 return changer_job(doc, req, progress, cancelled)
             out = plan_with_z(doc, req, progress=progress, cancelled=cancelled)
+            if req.include_edges and out.plans and not cancelled():
+                from doc.plan import add_edge_targets, copy_with
+
+                sol, res = out.plans[0]
+                edge = edge_check(doc, sol, res, progress, cancelled)
+                if edge.gaps and not cancelled():
+                    t2 = add_edge_targets(doc, edge)
+                    out = plan_with_z(copy_with(doc, targets=t2), req, progress=progress, cancelled=cancelled)
+                    out.targets = t2
+                    out.note = f"{len(edge.gaps)} edge point(s) added as targets and planned with."
             if check_edges and out.plans and not cancelled():
                 sol, res = out.plans[0]
                 out.edge = edge_check(doc, sol, res, progress, cancelled)
@@ -340,10 +410,12 @@ class PlanPanel(QWidget):
             sols[0].breakdown = {**sols[0].breakdown, "edge gaps": float(len(edge.gaps))}
             self.edges[sols[0].key] = edge
         values: dict = {"results": sols}
+        if getattr(out, "targets", None) is not None:  # edge points included as targets
+            values["targets"] = out.targets
         z = sols[0].provenance.get("mount z") if sols[0].provenance else None
         if z is not None and abs(float(z) - current_z(doc)) > 1e-6:  # the best height becomes the cell's
             base, robot = apply_z(doc.get("axis"), doc.get("robot"), doc.get("system"), float(z))
-            values = {"axis": base, "robot": robot, "results": sols}
+            values = {**values, "axis": base, "robot": robot}
         for sol, res in out.plans:
             self.point_results[sol.key] = res
         self.w.undo_stack.push(

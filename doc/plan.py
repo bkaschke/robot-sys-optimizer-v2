@@ -42,6 +42,14 @@ class PlanRequest:
     rules_objective: str = "Fewest stations"
     sing_pct: float = 5.0  # rules: poses below this % of the best manipulability are skipped
     workers: int = 1
+    # phase 14 (Advanced mode): v1's station planner options
+    require_all: bool = False  # must be met: every point reached
+    require_one_config: bool = False  # must be met: one arm configuration per group
+    objective: str = "weighted"  # opt.methods "station_objective": weighted / pareto / robust
+    pareto_keys: tuple = ("stations", "cycle", "clearance")
+    robust_measure: str = "Worst case"  # opt.robust.MEASURES
+    robust_samples: int = 10
+    include_edges: bool = False  # plan, add the edge gaps as targets, plan again
 
 
 @dataclass
@@ -156,25 +164,27 @@ def build_checker(doc, robot, site_obj, workers: int = 1, say=None, check=None):
 
 def settings_for(doc, req: PlanRequest):
     """v1's PlannerSettings for a preset (``ui/stations.start``)."""
+    from core.speed_zones import speed_zones
+    from doc.cycle import cycle_settings
     from opt.placement import PlannerSettings
 
     static = doc.get("axis").mode != "movable"
     k = 1 if static else int(req.max_stations or doc.get("optimizer").max_stations)
-    if req.preset == "quick":
-        return PlannerSettings(
-            max_stations=k,
-            candidate_step=req.step_mm / 1000,
-            refine=False,
-            zoning=False,
-            areas=False,
-            patience=1,
-        )
-    return PlannerSettings(
+    common = dict(
         max_stations=k,
         candidate_step=req.step_mm / 1000,
+        require_all=req.require_all,
+        require_one_config=req.require_one_config,
+        cycle=cycle_settings(doc),
+        speed_zones=tuple(speed_zones(doc.get("stayouts"), doc.resolve)),
+    )
+    if req.preset == "quick":
+        return PlannerSettings(**common, refine=False, zoning=req.require_one_config, areas=False, patience=1)
+    return PlannerSettings(
+        **common,
         refine=req.refine != "none",
         refine_method=req.refine,
-        zoning=req.zoning,
+        zoning=req.zoning or req.require_one_config,
         areas=req.areas,
     )
 
@@ -275,6 +285,8 @@ def plan(
             for sol, res in plans:
                 streamed(sol, res)
             return PlanOutcome(plans, status, time.time() - t0)
+        special = req.objective in ("pareto", "robust")
+        fin: list = []
         plans = plan_stations(
             rmap,
             checker,
@@ -285,11 +297,16 @@ def plan(
             st,
             args["L"],
             args["L_ref"],
-            on_solution=streamed,
+            on_solution=None if special else streamed,
             progress=say,
             cancelled=is_cancelled,
             sites=site_obj,
+            finisher=fin,
         )
+        if special and plans and fin:
+            plans = _objective(req, plans, fin[0], checker, args["t"], weights, st, say, is_cancelled)
+            for sol, res in plans:
+                streamed(sol, res)
     except CancelledError:
         return PlanOutcome([], "Cancelled.", time.time() - t0)
     if is_cancelled():
@@ -299,6 +316,79 @@ def plan(
         sol.planner = sol.planner or req.preset
     status = f"{len(plans)} plan(s); best {plans[0][0].label}" if plans else "No plan found."
     return PlanOutcome(list(plans), status, time.time() - t0)
+
+
+def _objective(req, plans, fin, checker, t, weights, st, say, cancelled):
+    """v1 plan_job: the Pareto front of trade-off plans, or the plans scored by their worst case
+    under part / station tolerance, in place of the cheapest-first list."""
+    from core.feasibility import CancelledError
+
+    finish, used_sites = fin
+    try:
+        if req.objective == "pareto":
+            from opt.pareto import station_front
+
+            keys = tuple(req.pareto_keys) or ("stations", "cycle", "clearance")
+            out = station_front(
+                finish, used_sites, t, plans, keys, st.refine_radius, st.refine_evals, 1, say, cancelled
+            )
+            n = len(out)
+            for i, (sol, _res) in enumerate(out):
+                sol.label = f"Pareto {i + 1}/{n}: {sol.label}"
+                sol.planner = "pareto"
+            return list(out)
+        from opt.robust import station_robust
+        from opt.tolerance import ToleranceSettings
+
+        out = station_robust(
+            finish,
+            used_sites,
+            checker,
+            t,
+            plans,
+            ToleranceSettings(samples=int(req.robust_samples)),
+            req.robust_measure,
+            float(weights.unreached),
+            st.refine_radius,
+            st.refine_evals,
+            say,
+            cancelled,
+        )
+        for sol, _res in out:
+            sol.label = f"Robust: {sol.label}"
+            sol.planner = "robust"
+        return list(out)
+    except CancelledError:
+        return plans
+
+
+def copy_with(doc, **items):
+    """A copy of ``doc`` with these items replaced (and no plans): for runs on a variant."""
+    from doc.document import FIELDS, Document
+    from doc.extras import EXTRAS
+
+    upd = {FIELDS[k]: v for k, v in items.items()}
+    upd.setdefault("results", [])
+    project = doc.project.model_copy(update=upd)
+    extras = {k: doc.get(k) for k in EXTRAS}
+    return Document(project, doc.folder, None, doc.get("features"), doc.get("system"), extras)
+
+
+def add_edge_targets(doc, edge):
+    """The targets with each edge gap added to its nearest target's group (v1 *Densify edges*)."""
+    from core import targets as tg
+
+    t = doc.get("targets")
+    if edge is None or not edge.gaps:
+        return t
+    group = {p.id: p.group for p in t.points}
+    default = t.groups[0].name if t.groups else "default"
+    by: dict[str, list] = {}
+    for e in edge.gaps:
+        by.setdefault(group.get(e.near, default), []).append(e)
+    for g, es in by.items():
+        t = tg.append_points(t, np.array([e.p for e in es]), np.array([e.n for e in es]), g)
+    return t
 
 
 def _rules(req, rmap, checker, base_st, args, site_obj, say, cancelled):

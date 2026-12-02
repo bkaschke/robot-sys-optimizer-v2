@@ -56,6 +56,15 @@ Bayesian), objective (weighted cost or a Pareto front of trade-offs), whether th
 re-planned after each shape step, number of shape evaluations. *Save to tool library...* keeps a
 tool (shape and ranges) for other projects.
 
+*Advanced planner settings* *(advanced, Plan panel)*: refinement method (CMA-ES, Bayesian TPE /
+Gaussian process, none); objective (weighted cost, a **Pareto front** of trade-off plans over stops,
+cycle time and clearance, or **robust**: plans scored by their worst case under part / stop
+tolerance); candidate grid spacing; arm-configuration zones; one connected area per stop; *Must
+reach every point*; *Must keep one arm configuration per group*; *Include edge points in the
+optimization* (plans, checks the points between targets where stops meet, adds the ones not reached
+as targets and plans again — the targets and plans change in one undo step). The cycle speeds and
+reduced-speed zones of the project are used by every plan.
+
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first
 step, plans the best few with the chosen preset and lists them best first. The project changes only
