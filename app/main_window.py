@@ -34,6 +34,7 @@ from app.properties import PropertiesPanel
 from app.quote_panel import QuotePanel
 from app.real_cell_panel import RealCellPanel
 from app.setup_panel import SetupPanel
+from app.study_panel import StudyPanel
 from app.targets_panel import TargetsPanel
 from app.undo import QtCommand
 from app.viewport import Viewport
@@ -95,6 +96,7 @@ class MainWindow(QMainWindow):
         self.paths = PathsPanel(self)
         self.real = RealCellPanel(self)
         self.builder = BuilderPanel(self)
+        self.study = StudyPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -108,6 +110,7 @@ class MainWindow(QMainWindow):
             ("Paths", self.paths, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Real cell", self.real, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Builder", self.builder, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Studies", self.study, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -123,6 +126,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Quote"], self.docks["Paths"])
         self.tabifyDockWidget(self.docks["Paths"], self.docks["Real cell"])
         self.tabifyDockWidget(self.docks["Real cell"], self.docks["Builder"])
+        self.tabifyDockWidget(self.docks["Builder"], self.docks["Studies"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
