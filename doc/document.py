@@ -1,0 +1,216 @@
+"""The project document (design 6.2): model items, their hashes and the study dependency graph.
+
+v1 kept the project in a GUI ``Session`` with setup fingerprints, per-tab *Confirm* steps and a lock
+for Viser's callback threads. v2 keeps one ``core.schema.Project`` here, edited only through ``set``
+(called by undoable commands, ``doc.commands``) on the GUI thread:
+
+- **Items** are the project's sections: part, targets, robot, tool, external axis, stay-out zones and
+  optimizer settings. Each has a hash of its saved form.
+- **Studies** (the plans in ``project.results``) remember the hashes of the items they were made
+  from (``record_study``). ``out_of_date`` lists the items changed since: the tree shows a "needs
+  re-run" mark, nothing is blocked (no confirm steps). Undoing an edit brings the hash back, so the
+  study is current again. A plan opened from a v1 project has no record: ``["v1"]``.
+- **Models** of the items (Pinocchio robot, part mesh, tool model, carrier) are cached by item hash.
+
+No Qt here (tests/test_layers.py): the planner, batch runs and a headless CLI use the same document.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import trimesh
+
+from core import schema
+from core.transforms import pose_to_matrix
+
+REPO = Path(__file__).resolve().parents[1]
+MESH_EXTS = (".stl", ".obj", ".ply")
+UNIT_SCALE = {"m": 1.0, "mm": 1e-3, "in": 0.0254}
+
+# item -> Project field
+FIELDS = {
+    "part": "part",
+    "targets": "targets",
+    "robot": "robot",
+    "tool": "end_effector",
+    "axis": "base",
+    "stayouts": "stayouts",
+    "optimizer": "optimizer",
+}
+ITEMS: tuple[str, ...] = tuple(FIELDS)
+STUDY_INPUTS: tuple[str, ...] = ITEMS  # a study depends on every item (finer dependencies later)
+
+
+def _dump(value) -> object:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return [_dump(v) for v in value]
+    return value.model_dump(mode="json")
+
+
+def load_mesh(path: Path, units: str = "m") -> trimesh.Trimesh:
+    """A triangle mesh in metres (STL / OBJ / PLY)."""
+    if path.suffix.lower() not in MESH_EXTS:
+        raise ValueError(f"unsupported mesh type {path.suffix}; use {', '.join(MESH_EXTS)}")
+    mesh = trimesh.load(path, force="mesh")
+    if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
+        raise ValueError(f"{path.name} contains no triangles")
+    mesh.apply_scale(UNIT_SCALE[units])
+    return mesh
+
+
+class Document:
+    def __init__(
+        self,
+        project: schema.Project,
+        folder: Path | None = None,
+        study_inputs: dict[str, dict[str, str]] | None = None,
+        frozen_groups: list[str] | None = None,
+    ):
+        self.project = project
+        self.folder = Path(folder) if folder is not None else None
+        self.study_inputs: dict[str, dict[str, str]] = dict(study_inputs or {})
+        self.frozen_groups: list[str] = list(frozen_groups or [])
+        self.revision = 0
+        self.listeners: list[Callable[[str], None]] = []
+        self._cache: dict[str, tuple[str, object]] = {}
+
+    # --- items ------------------------------------------------------------------------------
+
+    def get(self, item: str):
+        return getattr(self.project, FIELDS[item])
+
+    def set(self, item: str, value) -> None:
+        """Replace an item. The whole project is validated with the new value first: an invalid one
+        raises ``ValueError`` (pydantic's ValidationError) and changes nothing."""
+        data = self.project.model_dump(mode="json")
+        data[FIELDS[item]] = _dump(value)
+        project = schema.Project.model_validate(data)  # raises before anything changes
+        self.project = project
+        self.revision += 1
+        for fn in list(self.listeners):
+            fn(item)
+
+    def item_hash(self, item: str) -> str:
+        text = json.dumps(_dump(self.get(item)), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+    # --- studies ----------------------------------------------------------------------------
+
+    def studies(self) -> list[schema.Solution]:
+        return self.project.results
+
+    @staticmethod
+    def study_key(sol: schema.Solution) -> str:
+        return sol.key
+
+    def record_study(self, sol: schema.Solution) -> None:
+        """Remember the inputs ``sol`` was made from (call when a study's result arrives)."""
+        self.study_inputs[sol.key] = {i: self.item_hash(i) for i in STUDY_INPUTS}
+
+    def out_of_date(self, key: str) -> list[str]:
+        """Items changed since the study was made; ``["v1"]`` when it has no record."""
+        rec = self.study_inputs.get(key)
+        if rec is None:
+            return ["v1"]
+        return [i for i in STUDY_INPUTS if rec.get(i) != self.item_hash(i)]
+
+    # --- files ------------------------------------------------------------------------------
+
+    def resolve(self, rel: str) -> Path:
+        """Absolute path of an asset: as given if absolute, else in the project folder, else in
+        the repo (shipped robots, tools, parts)."""
+        p = Path(rel)
+        if p.is_absolute():
+            if p.exists():
+                return p
+            raise FileNotFoundError(f"file not found: {rel}")
+        for base in (self.folder, REPO):
+            if base is not None and (base / p).exists():
+                return (base / p).resolve()
+        raise FileNotFoundError(f"file not found in the project or the program folder: {rel}")
+
+    # --- models of the items (cached by item hash) ------------------------------------------
+
+    def _cached(self, name: str, item: str, make: Callable[[], object]):
+        h = self.item_hash(item)
+        hit = self._cache.get(name)
+        if hit is not None and hit[0] == h:
+            return hit[1]
+        value = make()
+        self._cache[name] = (h, value)
+        return value
+
+    def T_world_part(self) -> np.ndarray:
+        part = self.project.part
+        return pose_to_matrix(part.pose) if part is not None else np.eye(4)
+
+    def T_world_base(self) -> np.ndarray:
+        r = self.project.robot
+        return pose_to_matrix(r.base_pose) if r is not None else np.eye(4)
+
+    def part_mesh(self) -> trimesh.Trimesh:
+        part = self.project.part
+        if part is None:
+            raise ValueError("no part loaded")
+        return self._cached("part_mesh", "part", lambda: load_mesh(self.resolve(part.mesh), part.units))
+
+    def robot_model(self):
+        """``core.robot.Robot`` of the robot item (registry name or URDF; saved joint limits)."""
+        pr = self.project.robot
+        if pr is None:
+            return None
+
+        def make():
+            from core.robot import Robot
+
+            if pr.name is not None:
+                robot = Robot.from_registry(pr.name)
+            else:
+                from core.urdf_import import inspect_urdf
+
+                urdf = self.resolve(pr.urdf)
+                info = inspect_urdf(urdf)
+                robot = Robot.from_urdf(urdf, info.root_link, pr.flange_link or info.leaf_link, info.name)
+            if pr.joint_limits_deg is not None:
+                try:  # limits that do not fit this robot are dropped (as v1)
+                    robot.set_limits(pr.joint_limits_deg)
+                except ValueError:
+                    pass
+            return robot
+
+        return self._cached("robot", "robot", make)
+
+    def home_q(self) -> np.ndarray | None:
+        """Home joints (rad): the project's saved home, else the robot's spec home."""
+        r = self.robot_model()
+        if r is None:
+            return None
+        h = self.project.robot.home_deg
+        if h is not None and len(h) == r.nq:
+            return np.clip(np.radians(np.asarray(h, float)), r.lower, r.upper)
+        return r.home_q()
+
+    def tool_model(self):
+        ee = self.project.end_effector
+        if ee is None:
+            return None
+
+        def make():
+            from core.tool import ToolModel
+
+            return ToolModel(ee, self.resolve(ee.urdf) if ee.urdf else None)
+
+        return self._cached("tool", "tool", make)
+
+    def carrier(self):
+        """``core.carrier.Carrier`` of the external axis (mesh bodies resolved like other assets)."""
+        from core.carrier import Carrier
+
+        return Carrier(self.project.base, self.T_world_base(), resolve=self.resolve)
