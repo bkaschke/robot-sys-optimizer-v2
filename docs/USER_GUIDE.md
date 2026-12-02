@@ -114,6 +114,8 @@ the finished runs and does the rest (also after a crash).
 
 ## Graphics
 
+**Dark mode**: View ▸ Dark mode (Ctrl+Shift+D) darkens the panels and the 3D view; it is remembered.
+
 View ▸ Graphics: *Performance*, *Balanced* or *Quality*, or *Settings...* for the switches behind
 them (anti-aliasing, ambient occlusion, shadows, feature edges, transparency quality, simplified
 display while the view moves). *Measure frame rate* shows how smooth the current scene is; above

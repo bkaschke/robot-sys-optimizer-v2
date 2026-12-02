@@ -67,3 +67,23 @@ def test_properties_from_tree_context_menu(win):
     assert hide is not None
     hide.trigger()
     assert not win.view.part_actor.GetVisibility()
+
+
+def test_dark_mode(win, qtbot):
+    from PySide6.QtGui import QPalette
+
+    from app.main_window import MainWindow
+
+    a = win.dark_action
+    assert a.isCheckable() and not a.isChecked()
+    a.trigger()
+    qtbot.waitUntil(lambda: win.palette().color(QPalette.ColorRole.Window).lightness() < 80, timeout=2000)
+    bg = win.view.plotter.renderer.GetBackground()
+    assert max(bg) < 0.3
+    w2 = MainWindow()  # saved: a new window starts dark
+    qtbot.addWidget(w2)
+    assert w2.dark_action.isChecked()
+    w2.close()
+    a.trigger()
+    qtbot.waitUntil(lambda: win.palette().color(QPalette.ColorRole.Window).lightness() > 180, timeout=2000)
+    assert min(win.view.plotter.renderer.GetBackground()) > 0.7

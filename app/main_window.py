@@ -122,6 +122,11 @@ class MainWindow(QMainWindow):
         name, gs = load_settings()
         self.view.apply_graphics(gs)
         self._mark_preset(name)
+        from app.theme import saved_dark
+
+        if saved_dark():
+            self.dark_action.setChecked(True)
+            self.set_dark(True, save=False)
         # the Builder shows only the package it makes while its panel is in front
         self.docks["Builder"].visibilityChanged.connect(self.builder.show)
         self._title()
@@ -171,6 +176,8 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        self.dark_action = self._act(v, "&Dark mode", self.set_dark, "Ctrl+Shift+D")
+        self.dark_action.setCheckable(True)
         hm = mb.addMenu("&Help")
         self.guide_action = self._act(hm, "&User guide", self.show_guide, "F1")
         self._act(hm, "&Start page", self.start_page)
@@ -198,6 +205,13 @@ class MainWindow(QMainWindow):
         tb.addActions([self.mode_actions[m] for m in ("Orbit", "Face")])  # the rest: Targets panel
         self.addToolBar(tb)
         self.toolbar = tb
+
+    def set_dark(self, on: bool, save: bool = True) -> None:
+        from app import theme
+
+        theme.apply(bool(on), self.view)
+        if save:
+            theme.save_dark(bool(on))
 
     def set_preset(self, name: str) -> None:
         self.view.apply_graphics(PRESETS[name])
