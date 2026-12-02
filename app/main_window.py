@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QTabBar,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -46,12 +45,6 @@ from doc.files import ProjectError, import_part, open_project, save_project
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
-WORKSPACES = {
-    "Quote": "Quote: load a part, pick the surfaces, choose the equipment, run, report.",
-    "Layout": "Layout: place stations, compare robots and axes, size the tool.",
-    "Paths & Programs": "Paths & Programs: paths over the targets, playback, robot programs, cycle time.",
-    "Builder": "Builder: make tools, external axes, robots and part packages.",
-}
 APP_NAME = "Robot System Optimizer"
 
 
@@ -81,11 +74,6 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(center)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.workspaces = QTabBar()
-        for name in WORKSPACES:
-            self.workspaces.addTab(name.replace("&", "&&"))
-        self.workspaces.currentChanged.connect(self._workspace)
-        lay.addWidget(self.workspaces)
         lay.addWidget(self.view, 1)
         self.setCentralWidget(center)
         self.hint = QLabel()  # before the panels: they report through say()
@@ -98,11 +86,12 @@ class MainWindow(QMainWindow):
         self.real = RealCellPanel(self)
         self.builder = BuilderPanel(self)
         self.study = StudyPanel(self)
+        lay.addWidget(self.paths.playbar)  # path playback under the view
         self.tree.item_selected.connect(self._tree_selected)
+        self.tree.properties_requested.connect(self.show_properties)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
-            ("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Targets", self.targets, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Setup", self.setup, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Jog", self.jog, Qt.DockWidgetArea.RightDockWidgetArea),
@@ -119,7 +108,6 @@ class MainWindow(QMainWindow):
             dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
             self.addDockWidget(area, dock)
             self.docks[title] = dock
-        self.tabifyDockWidget(self.docks["Properties"], self.docks["Targets"])
         self.tabifyDockWidget(self.docks["Targets"], self.docks["Setup"])
         self.tabifyDockWidget(self.docks["Setup"], self.docks["Jog"])
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
@@ -130,12 +118,27 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Builder"], self.docks["Studies"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
+        from PySide6.QtWidgets import QProgressBar
+
+        self.busy_label = QLabel()
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setFixedWidth(220)
+        self.busy_bar.setTextVisible(False)
+        self.statusBar().addPermanentWidget(self.busy_label)
+        self.statusBar().addPermanentWidget(self.busy_bar)
+        self.idle()
         self.walk = Walkthrough(self)
         self._menus()
         name, gs = load_settings()
         self.view.apply_graphics(gs)
         self._mark_preset(name)
-        self._workspace(0)
+        from app.theme import saved_dark
+
+        if saved_dark():
+            self.dark_action.setChecked(True)
+            self.set_dark(True, save=False)
+        # the Builder shows only the package it makes while its panel is in front
+        self.docks["Builder"].visibilityChanged.connect(self.builder.show)
         self._title()
 
     # --- menus and toolbars ---------------------------------------------------------------
@@ -183,12 +186,13 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        self.dark_action = self._act(v, "&Dark mode", self.set_dark, "Ctrl+Shift+D")
+        self.dark_action.setCheckable(True)
         hm = mb.addMenu("&Help")
         self.guide_action = self._act(hm, "&User guide", self.show_guide, "F1")
         self._act(hm, "&Start page", self.start_page)
         self.walk_action = self._act(hm, "First &quote walkthrough", lambda on: self.walk.set_on(on))
         self.walk_action.setCheckable(True)
-        self.toolbars: dict[str, QToolBar] = {}
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
         self._act(e, "&Clear the selection", lambda: self.tools.clear(), "Esc")
@@ -203,27 +207,39 @@ class MainWindow(QMainWindow):
             self.mode_actions[mode] = a
         self.mode_actions["Orbit"].setChecked(True)
         self.targets.add_tool_buttons(self.mode_actions)
-        for ws in WORKSPACES:
-            tb = QToolBar(ws, self)
-            tb.setObjectName(f"tb_{ws}")
-            tb.setMovable(False)
-            tb.addActions(self.view_actions)
-            if ws in ("Quote", "Layout"):
-                tb.addSeparator()
-                tb.addActions([self.mode_actions[m] for m in ("Orbit", "Face")])  # the rest: Targets panel
-            self.addToolBar(tb)
-            self.toolbars[ws] = tb
+        tb = QToolBar("View", self)
+        tb.setObjectName("tb_view")
+        tb.setMovable(False)
+        tb.addActions(self.view_actions)
+        tb.addSeparator()
+        tb.addActions([self.mode_actions[m] for m in ("Orbit", "Face")])  # the rest: Targets panel
+        self.addToolBar(tb)
+        self.toolbar = tb
 
-    def _workspace(self, i: int) -> None:
-        name = self.workspaces.tabText(i).replace("&&", "&")
-        for ws, tb in self.toolbars.items():
-            tb.setVisible(ws == name)
-        self.hint.setText(WORKSPACES[name])
-        dock = {"Quote": "Quote", "Paths & Programs": "Paths", "Builder": "Builder"}.get(name)
-        if dock and dock in getattr(self, "docks", {}):  # a workspace's own panel comes with it
-            self.docks[dock].raise_()
-        if hasattr(self, "builder"):
-            self.builder.show(name == "Builder")
+    def busy(self, text: str, frac: float | None = None, paint: bool = False) -> None:
+        """The loading bar at the bottom right: what is loading and how far (None: unknown).
+        ``paint``: draw it now (before work that blocks the window)."""
+        self.busy_label.setText(text)
+        if frac is None:
+            self.busy_bar.setRange(0, 0)
+        else:
+            self.busy_bar.setRange(0, 1000)
+            self.busy_bar.setValue(int(1000 * max(0.0, min(1.0, frac))))
+        self.busy_label.show()
+        self.busy_bar.show()
+        if paint:
+            self.statusBar().repaint()
+
+    def idle(self) -> None:
+        self.busy_label.hide()
+        self.busy_bar.hide()
+
+    def set_dark(self, on: bool, save: bool = True) -> None:
+        from app import theme
+
+        theme.apply(bool(on), self.view)
+        if save:
+            theme.save_dark(bool(on))
 
     def set_preset(self, name: str) -> None:
         self.view.apply_graphics(PRESETS[name])
@@ -283,12 +299,17 @@ class MainWindow(QMainWindow):
         document as it is and says why."""
         if not self.maybe_save():
             return False
+        self.busy(f"Opening {Path(folder).name}...", paint=True)
         try:
-            doc = open_project(Path(folder))
-        except ProjectError as e:
-            QMessageBox.warning(self, "Cannot open the project", str(e))
-            return False
-        self.set_document(doc)
+            try:
+                doc = open_project(Path(folder))
+            except ProjectError as e:
+                self.idle()
+                QMessageBox.warning(self, "Cannot open the project", str(e))
+                return False
+            self.set_document(doc)
+        finally:
+            self.idle()
         self.is_example = Path(folder).resolve().parent == EXAMPLES.resolve()
         self._title()
         return True
@@ -409,11 +430,15 @@ class MainWindow(QMainWindow):
         are dropped (their triangle selections belong to the old mesh)."""
         if self.doc is None:
             self.new_document()
+        self.busy(f"Importing {Path(path).name}...", paint=True)
         try:
             part = import_part(self.doc, Path(path))
         except ProjectError as e:
+            self.idle()
             QMessageBox.warning(self, "Cannot import the part", str(e))
             return False
+        finally:
+            self.idle()
         old = self.doc.project.part
         if old is not None:
             part = part.model_copy(update={"pose": old.pose})  # a new revision sits where the old one did
@@ -433,5 +458,25 @@ class MainWindow(QMainWindow):
         if item_id.startswith("targets/"):
             self.targets.select_group(item_id.split("/", 1)[1])
             self.docks["Targets"].raise_()
-        elif item_id in ("part", "robot"):
-            self.docks["Properties"].raise_()
+
+    def show_properties(self, item_id: str) -> None:
+        """Right-click > Properties... in the model tree: the item's properties in a window that
+        stays open beside the view (not modal) and follows later picks."""
+        from PySide6.QtWidgets import QDialog
+
+        if not hasattr(self, "props_dialog"):
+            d = QDialog(self)
+            d.setModal(False)
+            lay = QVBoxLayout(d)
+            lay.addWidget(self.props)
+            d.resize(360, 320)
+            self.props_dialog = d
+        top = item_id.split("/", 1)[0]
+        name = {"axis": "External axis", "stayouts": "Stay-out zones"}.get(top, top.capitalize())
+        self.props.show_item(item_id)
+        self.props.show()
+        self.props_dialog.setWindowTitle(
+            f"Properties: {name}" + (f" {item_id.split('/', 1)[1]}" if "/" in item_id else "")
+        )
+        self.props_dialog.show()
+        self.props_dialog.raise_()

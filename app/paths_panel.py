@@ -84,26 +84,33 @@ class PathsPanel(QWidget):
         f.addRow(self.status)
         lay.addWidget(g)
 
-        g = QGroupBox("Playback")
-        v = QVBoxLayout(g)
+        # playback: a bar under the 3D view (the window places ``playbar``), shown once paths exist
+        from PySide6.QtWidgets import QWidget
+
+        self.playbar = QWidget()
+        self.playbar.setObjectName("playbar")
+        col = QVBoxLayout(self.playbar)
+        col.setContentsMargins(6, 2, 6, 3)
+        col.setSpacing(1)
+        row = QHBoxLayout()
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setFixedWidth(70)
+        self.play_btn.clicked.connect(self.toggle)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.valueChanged.connect(self.go_to)
-        v.addWidget(self.slider)
-        row = QHBoxLayout()
-        self.play_btn = QPushButton("Play")
-        self.play_btn.clicked.connect(self.toggle)
         self.speed = QComboBox()
         for x in (0.5, 1.0, 2.0, 5.0, 10.0):
             self.speed.addItem(f"{x:g}x", x)
         self.speed.setCurrentIndex(1)
         self.speed.setToolTip("Playback speed against the cycle time.")
         self.sample_info = QLabel()
+        col.addWidget(self.slider)  # the whole width: a timeline
         row.addWidget(self.play_btn)
         row.addWidget(self.speed)
         row.addWidget(self.sample_info, 1)
-        v.addLayout(row)
-        lay.addWidget(g)
+        col.addLayout(row)
+        self.playbar.setVisible(False)
 
         g = QGroupBox("Program and cycle time")
         v = QVBoxLayout(g)
@@ -134,6 +141,7 @@ class PathsPanel(QWidget):
         on = self.out is not None
         for wdg in (self.slider, self.play_btn):
             wdg.setEnabled(on)
+        self.playbar.setVisible(on)
 
     def settings(self) -> PathSettings:
         return PathSettings(
@@ -172,6 +180,7 @@ class PathsPanel(QWidget):
             return build_paths(part, sol, res, settings, lambda f: progress("building paths", f), cancelled)
 
         self.pause()
+        self.w.busy("Building paths...", 0.0, paint=True)
         if block:
             self._finished(job(self._progress, lambda: False))
             return True
@@ -193,11 +202,13 @@ class PathsPanel(QWidget):
     def _progress(self, msg: str, f: float) -> None:
         self.bar.setValue(int(1000 * max(0.0, min(1.0, f))))
         self.status.setText(f"{msg} {100 * f:.0f} %")
+        self.w.busy(f"Building paths: {msg}", f)
 
     def _done(self) -> None:
         self.build_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self._worker = None
+        self.w.idle()
 
     def _failed(self, msg: str) -> None:
         self._done()
@@ -224,6 +235,7 @@ class PathsPanel(QWidget):
             self.status.setText("The targets changed while building: build again.")
             return
         self.out, self.out_doc, self._tkey = out, part, tkey
+        self._chk = None  # a new cell: the checker is made again when needed
         self.bar.setValue(1000)
         counts = {k: v for k, v in out.plan.counts().items() if v}
         issues = ", ".join(f"{v} {k}" for k, v in counts.items()) or "no issues"
@@ -275,6 +287,8 @@ class PathsPanel(QWidget):
     def clear(self) -> None:
         self.pause()
         self.out = self.out_doc = self._tkey = None
+        self._chk = None
+        self.w.view.set_collision()
         self.path_view.clear()
         self.table.setRowCount(0)
         self.slider.blockSignals(True)
@@ -297,12 +311,62 @@ class PathsPanel(QWidget):
         T = s.T_world_base if s.T_world_base is not None else st.T_world_base
         carrier = s.carrier if s.carrier is not None else st.carrier
         self.w.view.show_sample(s.q, carrier or None, T)
+        hit = self._show_collision(s, T) if s.issue == "collision" else ""
+        if not hit:
+            self.w.view.set_collision()
         t = self.out.times[i] if i < len(self.out.times) else 0.0
-        self.sample_info.setText(f"stop {st.station + 1} · {t:.1f} s" + (f" · {s.issue}" if s.issue else ""))
+        self.sample_info.setText(
+            f"stop {st.station + 1} · {t:.1f} s" + (f" · {hit or s.issue}" if s.issue else "")
+        )
         if self.slider.value() != i:
             self.slider.blockSignals(True)
             self.slider.setValue(i)
             self.slider.blockSignals(False)
+
+    def _checker(self):
+        """The exact collision checker of the built paths' cell (made once, on the first collision
+        shown)."""
+        if getattr(self, "_chk", None) is None and self.out_doc is not None:
+            from doc.plan import build_checker, sites
+
+            r = self.out_doc.robot_model()
+            self._chk = None if r is None else build_checker(self.out_doc, r, sites(self.out_doc))
+        return getattr(self, "_chk", None)
+
+    def _show_collision(self, s, T) -> str:
+        """Tint what collides at sample ``s`` red; returns "collision: a / b" or "" (nothing found)."""
+        chk = self._checker()
+        if chk is None or s.q is None:
+            return ""
+        try:
+            chk.set_base(np.asarray(T, float))
+            sc = chk.scene  # core.collision scene: the named shapes
+            pairs = sc.colliding_pairs(np.asarray(s.q, float), s.tcp)
+        except Exception:  # noqa: BLE001 - a display aid: never break playback
+            return ""
+        if not pairs:
+            return ""
+        by_name = {g.name: (gid, g) for gid, g in enumerate(sc.gm.geometryObjects)}
+        joints, tool, carrier = set(), False, False
+        for name in {n for pair in pairs for n in pair}:
+            gid, g = by_name[name]
+            if gid in sc.tool_ids or name.startswith("tool_"):
+                tool = True
+            elif name.startswith("carrier_"):
+                carrier = True
+            elif gid in sc.robot_ids or name.startswith("hose_"):
+                joints.add(int(g.parentJoint))
+        self.w.view.set_collision(joints, tool, carrier)
+
+        def nice(n: str) -> str:
+            for pre in ("stayout_", "carrier_", "tool_"):
+                if n.startswith(pre):
+                    return n[len(pre) :] + (" (stay-out)" if pre == "stayout_" else "")
+            return n
+
+        a, b = pairs[0]
+        more = f" +{len(pairs) - 1}" if len(pairs) > 1 else ""
+        return f"collision: {nice(a)} / {nice(b)}{more}"
 
     def toggle(self) -> None:
         if self._timer.isActive():

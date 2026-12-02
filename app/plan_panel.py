@@ -272,6 +272,7 @@ class PlanPanel(QWidget):
                 out.edge = edge_check(doc, sol, res, progress, cancelled)
             return out
 
+        self.w.busy("Planning...", 0.0, paint=True)
         if block:
             self._finished(job(self._progress, lambda: False))
             return True
@@ -293,6 +294,7 @@ class PlanPanel(QWidget):
     def _progress(self, msg: str, f: float) -> None:
         self.bar.setValue(int(1000 * max(0.0, min(1.0, f))))
         self.status.setText(msg)
+        self.w.busy(f"Planning: {msg}", f)
 
     def _failed(self, msg: str) -> None:
         self._done()
@@ -303,6 +305,7 @@ class PlanPanel(QWidget):
         self.run_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self._worker = None
+        self.w.idle()
 
     def _finished(self, out) -> None:
         self._done()

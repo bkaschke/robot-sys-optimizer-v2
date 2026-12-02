@@ -16,6 +16,7 @@ from pyvistaqt import QtInteractor
 from app.graphics import PRESETS, GraphicsSettings
 from app.meshes import (
     CARRIER_COLOR,
+    COLLISION_COLOR,
     PART_COLOR,
     ROBOT_COLOR,
     SELECT_COLOR,
@@ -56,8 +57,11 @@ class Viewport(QWidget):
         self.graphics: GraphicsSettings = PRESETS["Balanced"]
         self._part_full = self._part_lod = None
         p = self.plotter
+        self._floor_color = "#9aa6b4"
         p.set_background("#f4f6f8", top="#c9d3df")
-        p.add_camera_orientation_widget()  # the view cube
+        from app.view_cube import ViewCube
+
+        self.cube = ViewCube(p)  # Fusion-like: click a face / edge / corner to look from there
         self._floor = None
         iren = p.iren.interactor
         iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
@@ -72,6 +76,14 @@ class Viewport(QWidget):
             self._draw(k)
         self._draw_floor()
         self.view("iso")
+
+    def set_colors(self, bottom: str, top: str, floor: str) -> None:
+        """Background gradient and floor grid colour (light / dark mode)."""
+        self.plotter.set_background(bottom, top=top)
+        self._floor_color = floor
+        if self._floor is not None:
+            self._floor.GetProperty().SetColor(*(int(floor[i : i + 2], 16) / 255 for i in (1, 3, 5)))
+        self.plotter.render()
 
     def scene_bounds(self) -> tuple[float, ...] | None:
         """(xmin, xmax, ymin, ymax, zmin, zmax) of the drawn items (not the floor), or None."""
@@ -97,7 +109,7 @@ class Viewport(QWidget):
             center=(cx, cy, 0.0), i_size=n * cell, j_size=n * cell, i_resolution=n, j_resolution=n
         )
         self._floor = self.plotter.add_mesh(
-            plane, style="wireframe", color="#9aa6b4", opacity=0.4, pickable=False, reset_camera=False
+            plane, style="wireframe", color=self._floor_color, opacity=0.4, pickable=False, reset_camera=False
         )
 
     def refresh(self, item: str) -> None:
@@ -427,6 +439,26 @@ class Viewport(QWidget):
                 links.append((gid, a))
         self._robot_geo = (r, gm, gd, data, T_univ_base, links)
         self._pose_robot()
+
+    def set_collision(self, joints=None, tool: bool = False, carrier: bool = False) -> None:
+        """Draw in red the robot links moved by ``joints`` (pinocchio joint ids), the tool and / or
+        the carriage; no arguments: their own colours again."""
+        joints = set(joints or ())
+        on = bool(joints or tool or carrier)
+        if not on and not getattr(self, "_collision_on", False):
+            return  # nothing red: no recolour, no extra redraw (playback frames)
+        self._collision_on = on
+        geo = getattr(self, "_robot_geo", None)
+        if geo is not None:
+            gm, links = geo[1], geo[5]
+            for gid, a in links:
+                hot = gm.geometryObjects[gid].parentJoint in joints
+                a.GetProperty().SetColor(pv.Color(COLLISION_COLOR if hot else ROBOT_COLOR).float_rgb)
+        for a, _T in getattr(self, "_tool_links", []):
+            a.GetProperty().SetColor(pv.Color(COLLISION_COLOR if tool else TOOL_COLOR).float_rgb)
+        for a in self.actors["axis"]:
+            a.GetProperty().SetColor(pv.Color(COLLISION_COLOR if carrier else CARRIER_COLOR).float_rgb)
+        self.plotter.render()
 
     def _draw_tool(self, doc) -> None:
         self._tool_links = []

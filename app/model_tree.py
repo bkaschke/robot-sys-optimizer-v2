@@ -5,7 +5,8 @@ an item in the 3D view; a study whose inputs changed shows a warning icon and sa
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QStyle, QTreeWidget, QTreeWidgetItem
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMenu, QStyle, QTreeWidget, QTreeWidgetItem
 
 ROLE = Qt.ItemDataRole.UserRole
 NAMES = {
@@ -22,6 +23,7 @@ NAMES = {
 class ModelTree(QTreeWidget):
     item_selected = Signal(str)  # item id: "part", "targets/<group>", "study/<key>", ...
     visibility_changed = Signal(str, bool)
+    properties_requested = Signal(str)  # right-click > Properties...
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -32,6 +34,8 @@ class ModelTree(QTreeWidget):
         self._building = False
         self.itemSelectionChanged.connect(self._selected)
         self.itemChanged.connect(self._changed)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
 
     def set_document(self, doc) -> None:
         self.doc = doc
@@ -113,6 +117,28 @@ class ModelTree(QTreeWidget):
 
     def set_checked(self, item_id: str, on: bool) -> None:
         self._items[item_id].setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    def context_actions(self, item_id: str) -> list[QAction]:
+        """The right-click menu of a tree row: Properties..., and Show / Hide for a drawn item."""
+        props = QAction("Properties...", self)
+        props.triggered.connect(lambda: self.properties_requested.emit(item_id))
+        out = [props]
+        it = self._items.get(item_id)
+        if it is not None and it.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+            on = it.checkState(0) == Qt.CheckState.Checked
+            a = QAction("Hide" if on else "Show", self)
+            a.triggered.connect(lambda: self.set_checked(item_id, not on))
+            out.append(a)
+        return out
+
+    def _menu(self, pos) -> None:
+        it = self.itemAt(pos)
+        if it is None:
+            return
+        self.setCurrentItem(it)
+        m = QMenu(self)
+        m.addActions(self.context_actions(it.data(0, ROLE)))
+        m.exec(self.viewport().mapToGlobal(pos))
 
     def _selected(self) -> None:
         if not self._building and (k := self.current_id()):

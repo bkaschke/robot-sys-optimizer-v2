@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt
 
 from doc.quote import LABELS, first_missing
 
-STYLE = "#walkStep { border: 2px solid #e8a000; border-radius: 4px; background: #fff4d6; }"
+STYLE = "#walkStep { border: 2px solid #e8a000; border-radius: 4px; background: #fff4d6; color: #1a1a1a; }"
 
 
 class Walkthrough:
@@ -26,7 +26,6 @@ class Walkthrough:
             act.blockSignals(False)
         if on:
             self.w.docks["Quote"].raise_()
-            self.w.workspaces.setCurrentIndex(0)
         self.update()
 
     def _clear(self) -> None:

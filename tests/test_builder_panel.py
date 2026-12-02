@@ -75,5 +75,5 @@ def test_mobile_preset_and_workspace(win):
     b.add_vertical_stage()
     assert [p.name for p in b.b.pkg.parts] == ["chassis", "mast", "lift_plate"]
     assert len(b.preview) == 3
-    win.workspaces.setCurrentIndex(3)  # Builder
+    win.docks["Builder"].raise_()
     assert not win.docks["Builder"].visibleRegion().isEmpty()
