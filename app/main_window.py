@@ -27,6 +27,7 @@ from app.graphics import PRESETS, load_settings, save_settings
 from app.jog_panel import JogPanel
 from app.model_tree import ModelTree
 from app.pick_tools import MODES, PickTools
+from app.plan_panel import PlanPanel
 from app.properties import PropertiesPanel
 from app.setup_panel import SetupPanel
 from app.targets_panel import TargetsPanel
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
         self.targets = TargetsPanel(self)
         self.setup = SetupPanel(self)
         self.jog = JogPanel(self)
+        self.plan = PlanPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -93,6 +95,7 @@ class MainWindow(QMainWindow):
             ("Targets", self.targets, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Setup", self.setup, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Jog", self.jog, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Plan", self.plan, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -103,6 +106,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Properties"], self.docks["Targets"])
         self.tabifyDockWidget(self.docks["Targets"], self.docks["Setup"])
         self.tabifyDockWidget(self.docks["Setup"], self.docks["Jog"])
+        self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
@@ -236,6 +240,7 @@ class MainWindow(QMainWindow):
         self.targets.refresh()
         self.setup.refresh()
         self.jog.refresh()
+        self.plan.refresh()
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
@@ -247,6 +252,8 @@ class MainWindow(QMainWindow):
             self.setup.refresh()
         if item in ("robot", "axis", "tool"):
             self.jog.refresh()
+        if item in ("results", "system", "optimizer", "targets"):
+            self.plan.refresh()
         self.tree.rebuild()
         self.props.reload()
 

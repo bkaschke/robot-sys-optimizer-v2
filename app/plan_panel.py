@@ -1,0 +1,237 @@
+"""The Plan panel (design phase 5): one planner with presets, run in a worker thread; its plans
+become the project's results (one undo step) and a chosen plan is shown with its stations
+coloured (neighbouring stations never alike).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.undo import QtCommand
+from doc.colors import UNREACHED, station_colors
+from doc.commands import SetItems
+from doc.plan import LABELS, PRESETS, PlanRequest, edge_check, why_not
+from doc.plan_fixed import current_z, plan_with_z, z_values
+from doc.system import apply_z
+
+
+class _Worker(QThread):
+    progress = Signal(str, float)
+    finished_ok = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn):
+        super().__init__()
+        self.fn, self.cancel = fn, False
+
+    def run(self) -> None:
+        try:
+            out = self.fn(lambda m, f: self.progress.emit(m, float(f)), lambda: self.cancel)
+        except Exception as e:  # noqa: BLE001 - shown to the user, the app keeps running
+            self.failed.emit(f"{type(e).__name__}: {e}")
+            return
+        self.finished_ok.emit(out)
+
+
+class PlanPanel(QWidget):
+    def __init__(self, window):
+        super().__init__()
+        self.w = window
+        self._worker = None
+        self.point_results: dict[str, dict] = {}  # plan key -> {point id: PointResult} (not saved)
+        self.edges: dict[str, object] = {}
+        lay = QVBoxLayout(self)
+        g = QGroupBox("Planner")
+        f = QFormLayout(g)
+        self.preset = QComboBox()
+        for p in PRESETS:
+            self.preset.addItem(LABELS[p], p)
+        self.preset.setCurrentIndex(self.preset.findData("thorough"))
+        f.addRow("Preset", self.preset)
+        self.max_stations = QSpinBox()
+        self.max_stations.setRange(1, 40)
+        self.max_stations.setValue(4)
+        self.max_stations.setToolTip("Most stations (stops) a plan may use; a fixed base always has one.")
+        f.addRow("Max stations", self.max_stations)
+        self.edge = QCheckBox("Check edge points of the best plan")
+        self.edge.setToolTip("Also checks points between the targets where stations and zones meet.")
+        f.addRow(self.edge)
+        self.z_note = QLabel()
+        self.z_note.setWordWrap(True)
+        f.addRow(self.z_note)
+        row = QHBoxLayout()
+        self.run_btn = QPushButton("Plan")
+        self.run_btn.clicked.connect(lambda: self.run())
+        self.stop_btn = QPushButton("Cancel")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self.cancel)
+        row.addWidget(self.run_btn)
+        row.addWidget(self.stop_btn)
+        f.addRow(row)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        f.addRow(self.bar)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        f.addRow(self.status)
+        lay.addWidget(g)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.itemSelectionChanged.connect(self._selected)
+        lay.addWidget(self.table, 1)
+
+    @property
+    def doc(self):
+        return self.w.doc
+
+    def refresh(self) -> None:
+        doc = self.doc
+        if doc is None:
+            return
+        self.max_stations.setValue(doc.get("optimizer").max_stations)
+        zs = z_values(doc)
+        self.z_note.setText(
+            f"Mount height searched over {len(zs)} levels, {zs[0] * 1000:.0f} to {zs[-1] * 1000:.0f} mm."
+            if len(zs) > 1
+            else ""
+        )
+        self.table.blockSignals(True)
+        sols = doc.get("results")
+        self.table.setRowCount(len(sols))
+        n = len(doc.get("targets").points)
+        for i, s in enumerate(sols):
+            reached = len(s.assignment)
+            for c, text in enumerate((s.label, str(len(s.stations)), f"{s.cost:.3f}", f"{reached}/{n}")):
+                self.table.setItem(i, c, QTableWidgetItem(text))
+        self.table.resizeColumnsToContents()
+        self.table.blockSignals(False)
+
+    # --- running ------------------------------------------------------------------------------
+
+    def request(self) -> PlanRequest:
+        return PlanRequest(preset=self.preset.currentData(), max_stations=self.max_stations.value())
+
+    def run(self, block: bool = False) -> bool:
+        doc = self.doc
+        reason = why_not(doc) if doc is not None else "Open or make a project first."
+        if reason:
+            self.w.say(reason)
+            self.status.setText(reason)
+            return False
+        req = self.request()
+        check_edges = self.edge.isChecked()
+
+        def job(progress, cancelled):
+            out = plan_with_z(doc, req, progress=progress, cancelled=cancelled)
+            if check_edges and out.plans and not cancelled():
+                sol, res = out.plans[0]
+                out.edge = edge_check(doc, sol, res, progress, cancelled)
+            return out
+
+        if block:
+            self._finished(job(self._progress, lambda: False))
+            return True
+        self._worker = _Worker(job)
+        self._worker.progress.connect(self._progress)
+        self._worker.finished_ok.connect(self._finished)
+        self._worker.failed.connect(self._failed)
+        self.run_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.status.setText("Planning…")
+        self._worker.start()
+        return True
+
+    def cancel(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel = True
+            self.status.setText("Cancelling…")
+
+    def _progress(self, msg: str, f: float) -> None:
+        self.bar.setValue(int(1000 * max(0.0, min(1.0, f))))
+        self.status.setText(msg)
+
+    def _failed(self, msg: str) -> None:
+        self._done()
+        self.status.setText(f"Planning failed: {msg}")
+        self.w.say(f"Planning failed: {msg}")
+
+    def _done(self) -> None:
+        self.run_btn.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+        self._worker = None
+
+    def _finished(self, out) -> None:
+        self._done()
+        self.bar.setValue(1000)
+        self.status.setText(f"{out.status} ({out.seconds:.1f} s)")
+        if not out.plans:
+            self.w.say(out.status)
+            return
+        doc = self.doc
+        sols = [sol for sol, _res in out.plans]
+        edge = getattr(out, "edge", None)
+        if edge is not None:
+            sols[0].breakdown = {**sols[0].breakdown, "edge gaps": float(len(edge.gaps))}
+            self.edges[sols[0].key] = edge
+        values: dict = {"results": sols}
+        z = sols[0].provenance.get("mount z") if sols[0].provenance else None
+        if z is not None and abs(float(z) - current_z(doc)) > 1e-6:  # the best height becomes the cell's
+            base, robot = apply_z(doc.get("axis"), doc.get("robot"), doc.get("system"), float(z))
+            values = {"axis": base, "robot": robot, "results": sols}
+        for sol, res in out.plans:
+            self.point_results[sol.key] = res
+        self.w.undo_stack.push(
+            QtCommand(SetItems(doc, values, f"Plan ({out.plans[0][0].planner or 'plan'})"))
+        )
+        for sol in sols:
+            doc.record_study(sol)
+        self.w.tree.rebuild()  # the push redrew it before the plans' inputs were recorded
+        self.refresh()
+        self.show_plan(0)
+
+    # --- showing --------------------------------------------------------------------------------
+
+    def _selected(self) -> None:
+        rows = {i.row() for i in self.table.selectedItems()}
+        if rows:
+            self.show_plan(min(rows))
+
+    def show_plan(self, i: int) -> list[str]:
+        """Colour the targets by the stations of plan ``i``; returns the station colours."""
+        from core.edge_check import spacing_of
+
+        doc = self.doc
+        sols = doc.get("results")
+        if not 0 <= i < len(sols):
+            self.w.view.set_target_colors(None)
+            return []
+        sol = sols[i]
+        pts = doc.get("targets").points
+        P_by_id = {p.id: np.array(p.p, float) for p in pts}
+        spacing = spacing_of(np.array(list(P_by_id.values()))) if len(P_by_id) > 1 else 0.05
+        colors = station_colors(sol, P_by_id, spacing)
+        by_id = {p.id: UNREACHED for p in pts}
+        for pid, s in sol.assignment.items():
+            if 0 <= s < len(colors):
+                by_id[int(pid)] = colors[s]
+        self.w.view.set_target_colors(by_id)
+        self.w.say(f"{sol.label}: {len(sol.stations)} station(s), cost {sol.cost:.3f}")
+        return colors

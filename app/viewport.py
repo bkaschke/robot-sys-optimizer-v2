@@ -39,6 +39,7 @@ VIEWS = {  # name -> (direction the camera looks along, view up)
 class Viewport(QWidget):
     q = None  # jogged joints (rad); None: the robot's home
     axis_v: dict | None = None  # jogged external axis values; None: where the base is saved
+    target_colors: dict | None = None  # point id -> colour (a shown plan's stations)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -63,7 +64,7 @@ class Viewport(QWidget):
 
     def set_document(self, doc) -> None:
         self.doc = doc
-        self.q = self.axis_v = None  # jog state belongs to one document
+        self.q = self.axis_v = self.target_colors = None  # view state belongs to one document
         for k in DRAWN:
             self._draw(k)
         self._draw_floor()
@@ -308,15 +309,33 @@ class Viewport(QWidget):
         size = 0.02
         if doc.project.part is not None:
             size = max(0.01, 0.012 * float(np.linalg.norm(doc.part_mesh().extents)))
+        colors = self.target_colors
+        if not colors:
+            cones = self._cones(P, N, size)
+            self._add("targets", cones, doc.T_world_part(), color=TARGET_COLOR, pickable=False)
+            return
+        ids = np.array([p.id for p in pts])
+        col = np.array([colors.get(int(i), TARGET_COLOR) for i in ids])
+        for c in dict.fromkeys(col.tolist()):  # one actor per colour (a plan's stops)
+            m = col == c
+            self._add("targets", self._cones(P[m], N[m], size), doc.T_world_part(), color=c, pickable=False)
+
+    def set_target_colors(self, colors: dict[int, str] | None) -> None:
+        """Colour targets by point id (a plan's stations); None: the plain target colour."""
+        self.target_colors = dict(colors) if colors else None
+        self._draw("targets")
+        self.plotter.render()
+
+    @staticmethod
+    def _cones(P, N, size):
         pd = pv.PolyData(P)
         pd["n"] = N
-        cones = pd.glyph(
+        return pd.glyph(
             orient="n",
             scale=False,
             factor=size,
             geom=pv.Arrow(tip_length=0.35, tip_radius=0.12, shaft_radius=0.04),
         )
-        self._add("targets", cones, doc.T_world_part(), color=TARGET_COLOR, pickable=False)
 
     def _draw_stayouts(self, doc) -> None:
         from core.stayout import obstacles
