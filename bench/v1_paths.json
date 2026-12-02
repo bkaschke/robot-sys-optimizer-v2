@@ -1,0 +1,38 @@
+{
+  "rail_long_part": {
+    "plan": "Quick: 2 rail stations: 25/25 reached",
+    "stations": 2,
+    "samples": 1114,
+    "counts": {
+      "reconfigure": 4
+    },
+    "cycle": {
+      "process": 85.57,
+      "approach": 0.0,
+      "joint": 41.979,
+      "carrier": 10.203,
+      "settle": 2.0,
+      "total": 139.752
+    },
+    "spin_used": false,
+    "movel": 428
+  },
+  "mobile_amr": {
+    "plan": "Quick: 2 mobile stations: 25/25 reached",
+    "stations": 2,
+    "samples": 804,
+    "counts": {
+      "reconfigure": 2
+    },
+    "cycle": {
+      "process": 51.376,
+      "approach": 0.0,
+      "joint": 35.792,
+      "carrier": 40.932,
+      "settle": 2.0,
+      "total": 130.1
+    },
+    "spin_used": false,
+    "movel": 253
+  }
+}
