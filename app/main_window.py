@@ -31,6 +31,7 @@ from app.pick_tools import MODES, PickTools
 from app.plan_panel import PlanPanel
 from app.properties import PropertiesPanel
 from app.quote_panel import QuotePanel
+from app.real_cell_panel import RealCellPanel
 from app.setup_panel import SetupPanel
 from app.targets_panel import TargetsPanel
 from app.undo import QtCommand
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
         self.plan = PlanPanel(self)
         self.quote = QuotePanel(self)
         self.paths = PathsPanel(self)
+        self.real = RealCellPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -102,6 +104,7 @@ class MainWindow(QMainWindow):
             ("Plan", self.plan, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Quote", self.quote, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Paths", self.paths, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Real cell", self.real, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -115,6 +118,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
         self.tabifyDockWidget(self.docks["Plan"], self.docks["Quote"])
         self.tabifyDockWidget(self.docks["Quote"], self.docks["Paths"])
+        self.tabifyDockWidget(self.docks["Paths"], self.docks["Real cell"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
@@ -254,6 +258,7 @@ class MainWindow(QMainWindow):
         self.plan.refresh()
         self.quote.document_changed()
         self.paths.clear()
+        self.real.refresh()
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
@@ -270,6 +275,8 @@ class MainWindow(QMainWindow):
         self.quote.refresh()
         if item in ("results", "targets"):
             self.paths.document_changed(item)
+        if item in ("changer", "feedback", "markers", "targets", "tool", "robot"):
+            self.real.refresh()
         self.tree.rebuild()
         self.props.reload()
 

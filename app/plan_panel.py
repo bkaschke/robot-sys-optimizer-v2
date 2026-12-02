@@ -49,6 +49,21 @@ class _Worker(QThread):
         self.finished_ok.emit(out)
 
 
+def changer_job(doc, req, progress, cancelled):
+    """A tool changer plan as a PlanOutcome: its tool parts are the plans (doc.changer)."""
+    import time
+
+    from doc.changer import plan_with_changer
+    from doc.plan import PlanOutcome
+
+    t0 = time.time()
+    co = plan_with_changer(doc, req, progress, cancelled)
+    out = PlanOutcome([(s, r) for _n, s, r in co.parts], co.status, time.time() - t0)
+    cyc = f"; cycle {co.cycle_s:.0f} s" if co.cycle_s else ""
+    out.note = f"Tool changer plan: {co.status}{cyc}, cost {co.cost:.2f}"
+    return out
+
+
 class PlanPanel(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -140,6 +155,8 @@ class PlanPanel(QWidget):
         check_edges = self.edge.isChecked()
 
         def job(progress, cancelled):
+            if doc.get("changer").tools:  # several end effectors (design 7.7)
+                return changer_job(doc, req, progress, cancelled)
             out = plan_with_z(doc, req, progress=progress, cancelled=cancelled)
             if check_edges and out.plans and not cancelled():
                 sol, res = out.plans[0]
@@ -206,6 +223,8 @@ class PlanPanel(QWidget):
         self.w.tree.rebuild()  # the push redrew it before the plans' inputs were recorded
         self.refresh()
         self.show_plan(0)
+        if getattr(out, "note", ""):
+            self.w.say(out.note)
 
     # --- showing --------------------------------------------------------------------------------
 
