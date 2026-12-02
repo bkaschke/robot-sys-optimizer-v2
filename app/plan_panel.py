@@ -148,6 +148,10 @@ class PlanPanel(QWidget):
         self.frames = FrameSearch(window, self)
         self.frame_btn, self.frame_table = self.frames.btn, self.frames.table
         lay.addWidget(self.frames)
+        from app.tool_opt_panel import ToolOptPanel
+
+        self.tool_opt = ToolOptPanel(window, self)
+        lay.addWidget(self.tool_opt)
         self._shown: tuple | None = None  # (plan index, stop colours)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Plan", "Stations", "Cost", "Reached"])
@@ -240,6 +244,8 @@ class PlanPanel(QWidget):
         doc = self.doc
         if hasattr(self, "frames"):
             self.frames.update_state()
+        if hasattr(self, "tool_opt"):
+            self.tool_opt.update_state()
         if doc is None:
             return
         self.max_stations.setValue(doc.get("optimizer").max_stations)

@@ -43,6 +43,19 @@ needs.
 
 ## Placing and planning
 
+**Advanced mode** (View ▸ Advanced mode, Ctrl+Shift+A; remembered): shows the expert settings,
+marked below with *(advanced)*. With it off the panels show only what most jobs need.
+
+*Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
+targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
+ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and
+the value used now. The best designs are listed with points reached, stops and cost, plus how
+many points each tried length reaches. Double-click a design (or *Use this design*) to give the
+tool that shape and take its plan — one undo step. *(advanced)*: shape search method (CMA-ES,
+Bayesian), objective (weighted cost or a Pareto front of trade-offs), whether the stops are
+re-planned after each shape step, number of shape evaluations. *Save to tool library...* keeps a
+tool (shape and ranges) for other projects.
+
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first
 step, plans the best few with the chosen preset and lists them best first. The project changes only
@@ -159,5 +172,7 @@ engine cannot shadow lines). The settings are kept for you, not per project.
 - **Plans marked out of date**: something they depend on changed; run the planner again.
 - **The portable copy does not start**: unzip it into a folder you can write to (not Program
   Files); the first start prepares the bundled Python once and takes about a minute.
-- **"Path too long" while unzipping** (error 0x80010135): unzip to a short folder such as `C:so`
-  (Extract All ▸ type `C:so`), or use 7-Zip. The zip's own paths are short (top folder `rso2`).
+- **"Path too long" while unzipping** (error 0x80010135): unzip to a short folder such as `C:
+so`
+  (Extract All ▸ type `C:
+so`), or use 7-Zip. The zip's own paths are short (top folder `rso2`).
