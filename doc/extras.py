@@ -42,5 +42,26 @@ class MarkerSettings(_Item):
     first_id: int = Field(default=0, ge=0)
 
 
-EXTRAS: dict[str, type[_Item]] = {"changer": ChangerSettings, "feedback": Feedback, "markers": MarkerSettings}
+class CycleSpeeds(_Item):
+    """Speeds the cycle time is worked out with (core.cycle_time.CycleSettings; SI units: rad/s,
+    m/s, s). Defaults: UR movej / movel defaults, a 0.5 m/s carrier, 1 s settle per stop."""
+
+    joint_speed: float = Field(default=1.05, gt=0)  # rad/s, capped per joint by the robot's limits
+    joint_acc: float = Field(default=1.4, gt=0)  # rad/s^2
+    joint_jerk: float = Field(default=10.0, ge=0)  # rad/s^3 (0 = no jerk limit)
+    process_speed: float = Field(default=0.1, gt=0)  # m/s along the surface
+    approach_speed: float = Field(default=0.25, gt=0)  # m/s lifts, approach / retract
+    linear_acc: float = Field(default=1.2, gt=0)  # m/s^2
+    carrier_speed: float = Field(default=0.5, gt=0)  # m/s (rad/s for a mobile base's turn)
+    carrier_acc: float = Field(default=0.5, gt=0)  # m/s^2
+    lift_speed: float = Field(default=0.1, gt=0)  # m/s
+    settle_s: float = Field(default=1.0, ge=0)  # per stop, before the arm starts
+
+
+EXTRAS: dict[str, type[_Item]] = {
+    "changer": ChangerSettings,
+    "feedback": Feedback,
+    "markers": MarkerSettings,
+    "cycle": CycleSpeeds,
+}
 PLAN_INPUTS = ("changer", "feedback")  # extras a plan depends on

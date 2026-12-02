@@ -43,10 +43,20 @@ needs.
 
 ## Placing and planning
 
+*Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
+(standoff from the part, along / across it, mount height), scores each like the planner's first
+step, plans the best few with the chosen preset and lists them best first. The project changes only
+when you double-click a position (or *Use this position*): the axis moves there, the robot rides
+along and the position's plans come with it — one undo step.
+
 These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+  *Robot settings* (click to open): each joint's min / max and home in degrees (double-click a
+  value; limits can only narrow the robot's own and must keep the home pose inside; *Robot
+  defaults* puts them back) and the speeds the cycle time uses (joint speed / acceleration / jerk,
+  process and approach speed, carrier and lift speed, settle time per stop). Saved with the project.
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
 - **Plan** panel: presets *Quick*, *Thorough*, *Rules only*, *Check only*; the most stops allowed;
   the edge-point check. A plan made before a change is marked out of date in the model tree.
@@ -92,6 +102,11 @@ shows only the package.
   the project's `assets/packages` folder.
 
 ## Studies
+
+*Compare robots on this project* (top of the Studies panel): tick robots, choose a preset and click
+*Compare*. Each robot is planned on the open project (same base, tool and targets; its own home and
+limits); the table shows stops, points reached and cost, best first. Double-click a robot (or *Use
+this robot*) to put it, with its plans, into the project — one undo step.
 
 The **Studies** panel runs one setup over many cases: **parts × end effectors × axis types**.
 
@@ -144,3 +159,5 @@ engine cannot shadow lines). The settings are kept for you, not per project.
 - **Plans marked out of date**: something they depend on changed; run the planner again.
 - **The portable copy does not start**: unzip it into a folder you can write to (not Program
   Files); the first start prepares the bundled Python once and takes about a minute.
+- **"Path too long" while unzipping** (error 0x80010135): unzip to a short folder such as `C:so`
+  (Extract All ▸ type `C:so`), or use 7-Zip. The zip's own paths are short (top folder `rso2`).

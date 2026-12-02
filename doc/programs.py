@@ -46,9 +46,10 @@ def cycle_table(doc, out) -> list[dict]:
     it arrives at (the drive to a stop is that stop's carrier time), each stop's settle is its own.
     Time stretched by reduced-speed zones stays with its kind of motion (the total row has it apart).
     """
-    from core.cycle_time import CycleSettings, _kind
+    from core.cycle_time import _kind
+    from doc.cycle import cycle_settings
 
-    settle = CycleSettings().settle_s
+    settle = cycle_settings(doc).settle_s
     samples, times = out.plan.samples, out.times
     stops = [dict.fromkeys((*KINDS, "total"), 0.0) for _ in out.plan.stations]
     index = {st.station: k for k, st in enumerate(out.plan.stations)}

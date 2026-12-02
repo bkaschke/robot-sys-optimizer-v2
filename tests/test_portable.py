@@ -39,3 +39,14 @@ def test_start_scripts_quote_paths():
 def test_smoke_flag_exists():
     src = (ROOT / "app" / "__main__.py").read_text(encoding="utf-8")
     assert "--smoke" in src
+
+
+def test_short_paths():
+    """User, 2026-12-02: unzipping hit Windows' 260-character path limit on .pyc files."""
+    assert len(mp.TOP) <= 6
+    drop = (
+        "Lib/site-packages/numpy/__pycache__/version.cpython-312.pyc",
+        "etc/conda/test-files/scikit-build-core/1/tests/packages/x/__init__.py",
+        "Library/lib/qt6/qml/Qt/test/controls/objects-Release/x.cpp.obj",
+    )
+    assert not any(mp.runtime_only(n) for n in drop)

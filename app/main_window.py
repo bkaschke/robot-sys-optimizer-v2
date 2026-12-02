@@ -338,12 +338,14 @@ class MainWindow(QMainWindow):
             self.tools.document_changed()
         if item in ("targets", "features", "part"):
             self.targets.refresh()
-        if item in ("robot", "axis", "system", "tool", "stayouts"):
+        if item in ("robot", "axis", "system", "tool", "stayouts", "cycle"):
             self.setup.refresh()
         if item in ("robot", "axis", "tool"):
             self.jog.refresh()
         if item in ("results", "system", "optimizer", "targets"):
             self.plan.refresh()
+        if item in ("axis", "part", "tool", "robot"):
+            self.plan.frames.update_state()  # the position search needs a rail / gantry
         self.plan.follow(item)
         self.quote.refresh()
         if item in ("results", "targets"):

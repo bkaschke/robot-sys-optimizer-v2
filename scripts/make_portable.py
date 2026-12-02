@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TOP = "robot-sys-optimizer-v2"
+TOP = "rso2"  # short: Windows paths stop at 260 characters (user, 2026-12-02)
 START = """@echo off
 rem Portable Robot System Optimizer: starts the app with the bundled Python in env\\.
 rem A project folder may be given: "Start Robot System Optimizer.bat" C:\\jobs\\cell1
@@ -63,6 +63,8 @@ DEV_DIRS = (
     "Lib/site-packages/pytest/",
     "Lib/site-packages/_pytest/",
     "Lib/site-packages/ruff/",
+    "etc/conda/test-files/",  # packages' own test inputs (deep paths)
+    "Library/lib/qt6/qml/Qt/test/",
 )
 DEV_FILES = ("Library/bin/ruff.exe", "Scripts/ruff.exe", "Scripts/pytest.exe", "Scripts/py.test.exe")
 KEEP_TESTS = ("numpy/testing/",)  # imported at run time by numpy / scipy
@@ -74,6 +76,8 @@ def runtime_only(name: str) -> bool:
     if n.startswith(DEV_DIRS) or n in DEV_FILES:
         return False
     low = n.lower()
+    if low.endswith(".pyc") or "/__pycache__/" in n:
+        return False  # byte code: Python rebuilds it; the deepest paths in the env
     if low.endswith((".lib", ".a")) and (low.startswith(("library/lib/", "libs/"))):
         return False  # static / import libraries: only for building extensions
     if "/site-packages/" in n and "/tests/" in n and not any(k in n for k in KEEP_TESTS):
