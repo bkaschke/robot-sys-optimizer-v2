@@ -159,3 +159,5 @@ engine cannot shadow lines). The settings are kept for you, not per project.
 - **Plans marked out of date**: something they depend on changed; run the planner again.
 - **The portable copy does not start**: unzip it into a folder you can write to (not Program
   Files); the first start prepares the bundled Python once and takes about a minute.
+- **"Path too long" while unzipping** (error 0x80010135): unzip to a short folder such as `C:so`
+  (Extract All ▸ type `C:so`), or use 7-Zip. The zip's own paths are short (top folder `rso2`).
