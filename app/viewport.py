@@ -234,10 +234,12 @@ class Viewport(QWidget):
             c = doc.carrier()
         except Exception:  # noqa: BLE001 - a broken axis setup is shown as no axis, not a crash
             return
-        if c.kind == "static" and not c.static_bodies():
-            return
-        v = c.clip(c.values_for_base(doc.T_world_base())) if c.kind != "static" else {}
-        for b in c.moving_bodies(v) + c.static_bodies():
+        if c.kind == "static":  # a pedestal / riser: carriage bodies under the fixed robot base
+            bodies = c._bodies("carriage", c.T_world_carriage({})) + c._bodies("lift", c.T_world_carriage({}))
+        else:
+            v = c.clip(c.values_for_base(doc.T_world_base()))
+            bodies = c.moving_bodies(v) + c.static_bodies()
+        for b in bodies:
             self._add("axis", to_pv(b.mesh), b.T, color=CARRIER_COLOR, opacity=0.9, pickable=False)
 
     def _draw_targets(self, doc) -> None:

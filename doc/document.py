@@ -114,6 +114,19 @@ class Document:
         for fn in list(self.listeners):
             fn(item)
 
+    def validate(self, values: dict) -> None:
+        """Raise ``ValueError`` if setting these items (item -> value) would be refused; changes
+        nothing (lets the GUI refuse an edit before it goes on the undo stack)."""
+        data = self.project.model_dump(mode="json")
+        for item, value in values.items():
+            if item == "features":
+                self._check_features(value)
+            elif item == "system":
+                self._check_system(value)
+            else:
+                data[FIELDS[item]] = _dump(value)
+        schema.Project.model_validate(data)
+
     @staticmethod
     def _check_features(value) -> dict:
         from doc.targets import GroupFeature

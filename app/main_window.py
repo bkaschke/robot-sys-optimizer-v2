@@ -27,6 +27,7 @@ from app.graphics import PRESETS, load_settings, save_settings
 from app.model_tree import ModelTree
 from app.pick_tools import MODES, PickTools
 from app.properties import PropertiesPanel
+from app.setup_panel import SetupPanel
 from app.targets_panel import TargetsPanel
 from app.undo import QtCommand
 from app.viewport import Viewport
@@ -81,12 +82,14 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(center)
         self.hint = QLabel()  # before the panels: they report through say()
         self.targets = TargetsPanel(self)
+        self.setup = SetupPanel(self)
         self.tree.item_selected.connect(self._tree_selected)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
             ("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Targets", self.targets, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Setup", self.setup, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -95,6 +98,7 @@ class MainWindow(QMainWindow):
             self.addDockWidget(area, dock)
             self.docks[title] = dock
         self.tabifyDockWidget(self.docks["Properties"], self.docks["Targets"])
+        self.tabifyDockWidget(self.docks["Targets"], self.docks["Setup"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
@@ -226,6 +230,7 @@ class MainWindow(QMainWindow):
         self.tools.document_changed()
         self.set_tool_mode("Orbit")
         self.targets.refresh()
+        self.setup.refresh()
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
@@ -233,6 +238,8 @@ class MainWindow(QMainWindow):
             self.tools.document_changed()
         if item in ("targets", "features", "part"):
             self.targets.refresh()
+        if item in ("robot", "axis", "system", "tool", "stayouts"):
+            self.setup.refresh()
         self.tree.rebuild()
         self.props.reload()
 

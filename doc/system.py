@@ -105,7 +105,7 @@ def make_base(
         h = 0.7 if height is None else height
         return Base(
             carrier="pedestal",
-            bodies=[Primitive(name="pedestal", shape="cylinder", radius=0.2, height=h, attach="fixed")],
+            bodies=[Primitive(name="pedestal", shape="cylinder", radius=0.2, height=h)],
             T_mount=Pose(xyz=(0, 0, h)),
         )
     if kind == "rail":
