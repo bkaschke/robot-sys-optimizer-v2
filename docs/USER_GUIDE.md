@@ -90,6 +90,9 @@ These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+  *Import URDF...* (beside the robot list): a robot from a URDF folder or .zip with its meshes,
+  copied into the project (the flange is the end of the longest chain). It uses a numeric IK:
+  display, jogging and the reach check work; planning needs a built-in robot and says so.
   *Robot settings* (click to open): each joint's min / max and home in degrees (double-click a
   value; limits can only narrow the robot's own and must keep the home pose inside; *Robot
   defaults* puts them back) and the speeds the cycle time uses (joint speed / acceleration / jerk,

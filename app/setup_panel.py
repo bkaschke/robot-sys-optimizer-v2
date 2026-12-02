@@ -58,8 +58,17 @@ class SetupPanel(QWidget):
 
         for name in list_robots():
             self.robot.addItem(name, name)
-        self.robot.activated.connect(lambda _i: self._ui(lambda: self.set_robot(self.robot.currentData())))
-        f.addRow("Model", self.robot)
+        self.robot.activated.connect(lambda _i: self._ui(lambda: self._robot_chosen()))
+        row = QHBoxLayout()
+        row.addWidget(self.robot, 1)
+        b = QPushButton("Import URDF...")
+        b.setToolTip(
+            "A robot from a URDF folder or .zip (with its meshes): copied into the project. Display, "
+            "jogging and the reach check work; planning needs a built-in robot (analytic IK)."
+        )
+        b.clicked.connect(self._import_robot_dialog)
+        row.addWidget(b)
+        f.addRow("Model", row)
         self.mount = QComboBox()
         for m in STATIC_MOUNTS:
             self.mount.addItem(MOUNT_LABELS[m], m)
@@ -218,6 +227,35 @@ class SetupPanel(QWidget):
         return matrix_to_pose(c.T_world_base(mid))
 
     # --- robot and mount --------------------------------------------------------------------
+
+    def _robot_chosen(self) -> None:
+        name = self.robot.currentData()
+        if name == "__urdf__":
+            return  # the imported robot is already the project's
+        self.set_robot(name)
+
+    def _import_robot_dialog(self) -> None:
+        f, _ = QFileDialog.getOpenFileName(self, "Import robot", "", "Robot (*.urdf *.zip);;All files (*)")
+        if f:
+            self._ui(lambda: self.import_robot(Path(f)))
+
+    def import_robot(self, path: Path) -> bool:
+        from doc.robot_import import import_robot
+
+        old = self.doc.get("robot")
+        root = (
+            self.doc.folder if self.doc.folder is not None else Path(tempfile.mkdtemp(prefix="rso2_robot_"))
+        )
+        try:
+            item = import_robot(Path(path), root, old.base_pose if old is not None else None)
+        except ValueError as e:
+            self.w.say(str(e))
+            return False
+        ok = self._push(SetItem(self.doc, "robot", item, f"Import robot {Path(path).name}"))
+        if ok:
+            r = self.doc.robot_model()
+            self.w.say(f"Robot imported: {r.nq} joints, flange {item.flange_link}.")
+        return ok
 
     def set_robot(self, name: str | None) -> bool:
         if name is None:
@@ -454,7 +492,14 @@ class SetupPanel(QWidget):
         self._loading = True
         try:
             r = doc.get("robot")
-            self.robot.setCurrentIndex(max(self.robot.findData(r.name if r else None), 0))
+            k = self.robot.findData("__urdf__")
+            if k >= 0:
+                self.robot.removeItem(k)
+            if r is not None and r.name is None and r.urdf:
+                self.robot.addItem(f"(URDF: {Path(r.urdf).stem})", "__urdf__")
+                self.robot.setCurrentIndex(self.robot.count() - 1)
+            else:
+                self.robot.setCurrentIndex(max(self.robot.findData(r.name if r else None), 0))
             s = doc.get("system")
             self.system.setCurrentIndex(max(self.system.findData(s.kind), 0))
             self.drive.setCurrentIndex(max(self.drive.findData(s.drive), 0))
