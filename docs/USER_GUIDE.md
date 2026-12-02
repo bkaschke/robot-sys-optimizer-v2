@@ -50,7 +50,7 @@ marked below with *(advanced)*. With it off the panels show only what most jobs 
 or free), how far the tool may tilt from the normal, the standoff and the allowed TCPs.
 *Refine part mesh* (*advanced*): splits the part's triangles until no edge is longer than *Max edge
 length*; the shape stays, picking and brushes work on the finer mesh. Saved as
-assets/parts/<name>_refined_<N>mm.stl; the selections and points are kept (undo restores the old part).
+`assets/parts/<name>_refined_<N>mm.stl`; the selections and points are kept (undo restores the old part).
 
 *Paths ▸ Advanced* (*advanced*): free tool spin, joint-path smoothing, point order (pattern or the
 shortest tour), moves between groups (direct or via home), timing (time-optimal or trapezoid), the
