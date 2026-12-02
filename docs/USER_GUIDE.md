@@ -46,6 +46,12 @@ needs.
 **Advanced mode** (View ▸ Advanced mode, Ctrl+Shift+A; remembered): shows the expert settings,
 marked below with *(advanced)*. With it off the panels show only what most jobs need.
 
+*Group tolerances* (Targets panel, *advanced*): per group, the spin about the tool axis (± degrees,
+or free), how far the tool may tilt from the normal, the standoff and the allowed TCPs.
+*Refine part mesh* (*advanced*): splits the part's triangles until no edge is longer than *Max edge
+length*; the shape stays, picking and brushes work on the finer mesh. Saved as
+assets/parts/<name>_refined_<N>mm.stl; the selections and points are kept (undo restores the old part).
+
 *Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
 targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
 ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and

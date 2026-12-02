@@ -8,6 +8,8 @@ field is left), a point added, a delete stroke.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -105,6 +108,8 @@ class TargetsPanel(QWidget):
         form.addRow(self.gen)
         lay.addWidget(g)
 
+        self._advanced_boxes(window, lay)
+
         g = QGroupBox("Path")
         form = QFormLayout(g)
         self.pattern = QComboBox()
@@ -130,6 +135,123 @@ class TargetsPanel(QWidget):
         lay.addWidget(self.info)
         lay.addStretch(1)
         self._show_method_fields()
+
+    def _advanced_boxes(self, window, lay) -> None:
+        """Group tolerances and mesh refinement (Advanced mode)."""
+        g = QGroupBox("Group tolerances")
+        f = QFormLayout(g)
+        self.tol_spin = QDoubleSpinBox()
+        self.tol_spin.setRange(-1, 180)
+        self.tol_spin.setSpecialValueText("free")
+        self.tol_spin.setSuffix(" °")
+        self.tol_spin.setKeyboardTracking(False)
+        self.tol_spin.setToolTip("How far the tool may turn about its own axis (±); 'free' = any turn.")
+        f.addRow("Spin ±", self.tol_spin)
+        self.tol_tilt = QDoubleSpinBox()
+        self.tol_tilt.setRange(0, 90)
+        self.tol_tilt.setSuffix(" °")
+        self.tol_tilt.setKeyboardTracking(False)
+        self.tol_tilt.setToolTip("How far the tool axis may lean away from the surface normal.")
+        f.addRow("Tilt up to", self.tol_tilt)
+        self.tol_standoff = QDoubleSpinBox()
+        self.tol_standoff.setRange(-500, 500)
+        self.tol_standoff.setSuffix(" mm")
+        self.tol_standoff.setKeyboardTracking(False)
+        self.tol_standoff.setToolTip("Distance of the tool centre point above the surface.")
+        f.addRow("Standoff", self.tol_standoff)
+        self.tol_tcps = QLineEdit()
+        self.tol_tcps.setPlaceholderText("any TCP")
+        self.tol_tcps.setToolTip("TCP names allowed for this group, comma separated (empty: any).")
+        f.addRow("TCPs", self.tol_tcps)
+        for s in (self.tol_spin, self.tol_tilt, self.tol_standoff):
+            s.valueChanged.connect(lambda _v: None if self._loading else self.set_tolerances())
+        self.tol_tcps.editingFinished.connect(lambda: None if self._loading else self.set_tolerances())
+        self.tol_box = window.advanced_only(g)
+        lay.addWidget(g)
+        g = QGroupBox("Refine part mesh")
+        f = QFormLayout(g)
+        self.refine_edge = QDoubleSpinBox()
+        self.refine_edge.setRange(1, 1000)
+        self.refine_edge.setValue(20)
+        self.refine_edge.setSuffix(" mm")
+        f.addRow("Max edge length", self.refine_edge)
+        b = QPushButton("Refine mesh")
+        b.setToolTip(
+            "Splits the part's triangles until no edge is longer than this: the shape stays, picking "
+            "and brushes work on the finer mesh. Saved as a new STL in the project."
+        )
+        b.clicked.connect(lambda: self.refine_mesh(self.refine_edge.value()))
+        f.addRow(b)
+        self.refine_box = window.advanced_only(g)
+        lay.addWidget(g)
+
+    def _load_tolerances(self) -> None:
+        name = self.current_group()
+        groups = {g.name: g for g in self.doc.get("targets").groups} if self.doc else {}
+        g = groups.get(name)
+        self.tol_box.setEnabled(g is not None)
+        if g is None:
+            return
+        was = self._loading
+        self._loading = True
+        try:
+            spin = g.spin_deg
+            self.tol_spin.setValue(
+                -1
+                if spin == "free"
+                else float(spin if not isinstance(spin, tuple) else max(abs(spin[0]), abs(spin[1])))
+            )
+            self.tol_tilt.setValue(g.tilt_deg)
+            so = g.standoff_m
+            self.tol_standoff.setValue((so if not isinstance(so, tuple) else so[0]) * 1000)
+            self.tol_tcps.setText(", ".join(g.tcps))
+        finally:
+            self._loading = was
+
+    def set_tolerances(self, **kw) -> bool:
+        """The current group's tolerances (GUI units; any not given are read from the fields)."""
+        from doc.part_refine import set_tolerances, with_group
+
+        doc, name = self.doc, self.current_group()
+        groups = {g.name: g for g in doc.get("targets").groups} if doc else {}
+        if name not in groups:
+            return False
+        vals = dict(
+            spin_deg=self.tol_spin.value(),
+            tilt_deg=self.tol_tilt.value(),
+            standoff_mm=self.tol_standoff.value(),
+            tcps=[t.strip() for t in self.tol_tcps.text().split(",") if t.strip()],
+        )
+        vals.update(kw)
+        try:
+            g = set_tolerances(groups[name], **vals)
+        except ValueError as e:
+            self.w.say(f"Not changed: {e}")
+            return False
+        if g == groups[name]:
+            return False
+        self._push(SetItem(doc, "targets", with_group(doc.get("targets"), g), f"{name}: tolerances"))
+        return True
+
+    def refine_mesh(self, max_edge_mm: float) -> bool:
+        import tempfile
+
+        from doc.commands import SetItems
+        from doc.part_refine import refine_part
+
+        doc = self.doc
+        if doc is None:
+            return False
+        root = doc.folder if doc.folder is not None else Path(tempfile.mkdtemp(prefix="rso2_part_"))
+        try:
+            part, feats = refine_part(doc, max_edge_mm / 1000, root)
+        except ValueError as e:
+            self.w.say(str(e))
+            return False
+        n0 = len(doc.part_mesh().faces)
+        self._push(SetItems(doc, {"part": part, "features": feats}, f"Refine part mesh ({max_edge_mm:g} mm)"))
+        self.w.say(f"Part refined: {n0:,} to {len(doc.part_mesh().faces):,} triangles.")
+        return True
 
     # --- document ---------------------------------------------------------------------------
 
@@ -205,6 +327,7 @@ class TargetsPanel(QWidget):
         if name in tg:
             self.pattern.setCurrentText(tg[name].pattern or "Zigzag")
         self._loading = False
+        self._load_tolerances()
         self._show_method_fields()
         frozen = name is not None and name in tg and f is None
         n = sum(1 for p in self.doc.get("targets").points if p.group == name) if self.doc else 0
