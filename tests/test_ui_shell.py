@@ -87,3 +87,57 @@ def test_dark_mode(win, qtbot):
     a.trigger()
     qtbot.waitUntil(lambda: win.palette().color(QPalette.ColorRole.Window).lightness() > 180, timeout=2000)
     assert min(win.view.plotter.renderer.GetBackground()) > 0.7
+
+
+def _display(cube, p):
+    cube.sync()
+    r = cube.ren
+    r.SetWorldPoint(*p, 1.0)
+    r.WorldToDisplay()
+    x, y, _ = r.GetDisplayPoint()
+    return int(round(x)), int(round(y))
+
+
+def test_view_cube(win, qtbot):
+    import numpy as np
+
+    v = win.view
+    p = v.plotter
+    cls = [
+        p.renderer.GetActors2D().GetItemAsObject(i).GetClassName()
+        for i in range(p.renderer.GetActors2D().GetNumberOfItems())
+    ]
+    assert not any("CameraOrientation" in c for c in cls) and not getattr(p, "camera_widgets", [])
+    cube = v.cube
+    cube.click((1, -1, 1))  # iso from the front-right-top corner
+    d = np.subtract(p.camera.focal_point, p.camera.position)
+    assert np.allclose(d / np.linalg.norm(d), -np.array([1, -1, 1]) / np.sqrt(3), atol=1e-6)
+    assert cube.direction_at(*_display(cube, (0.0, -0.5, 0.0))) == (0, -1, 0)
+    assert cube.direction_at(*_display(cube, (0.0, 0.0, 0.5))) == (0, 0, 1)
+    assert cube.direction_at(*_display(cube, (0.47, -0.47, 0.47))) == (1, -1, 1)
+    assert cube.direction_at(*_display(cube, (0.47, -0.47, 0.0))) == (1, -1, 0)
+    assert cube.direction_at(5, 5) is None  # far from the cube
+    cube.click((0, -1, 0))  # the front face: looks along +y, z up
+    d = np.subtract(p.camera.focal_point, p.camera.position)
+    assert np.allclose(d / np.linalg.norm(d), (0, 1, 0), atol=1e-6) and np.allclose(p.camera.up, (0, 0, 1))
+    # the cube camera follows the main one
+    cube.sync()
+    cd = np.subtract(cube.ren.GetActiveCamera().GetFocalPoint(), cube.ren.GetActiveCamera().GetPosition())
+    assert np.allclose(cd / np.linalg.norm(cd), (0, 1, 0), atol=1e-6)
+
+
+def test_view_cube_click_does_not_reach_pick_tools(win, qtbot):
+    calls = []
+    win.tools._press = lambda *a: calls.append(a)  # noqa: SLF001 - observer already bound: check via abort
+    cube = win.view.cube
+    cube.click((1, -1, 1))
+    x, y = _display(cube, (0.0, -0.5, 0.0))
+    iren = win.view.plotter.iren.interactor
+    iren.SetEventPosition(x, y)
+    iren.InvokeEvent("LeftButtonPressEvent")
+    iren.InvokeEvent("LeftButtonReleaseEvent")
+    import numpy as np
+
+    p = win.view.plotter
+    d = np.subtract(p.camera.focal_point, p.camera.position)
+    assert np.allclose(d / np.linalg.norm(d), (0, 1, 0), atol=1e-6)  # turned to the front

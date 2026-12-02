@@ -20,6 +20,8 @@ walkthrough* highlights the next thing to do.
   window that stays open and follows the items you pick) and *Show* / *Hide*.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
+- **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner
+  to look from that side; the part under the mouse lights up first. The zoom stays.
 - Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
 
 ## Quote

@@ -58,7 +58,9 @@ class Viewport(QWidget):
         p = self.plotter
         self._floor_color = "#9aa6b4"
         p.set_background("#f4f6f8", top="#c9d3df")
-        p.add_camera_orientation_widget()  # the view cube
+        from app.view_cube import ViewCube
+
+        self.cube = ViewCube(p)  # Fusion-like: click a face / edge / corner to look from there
         self._floor = None
         iren = p.iren.interactor
         iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
