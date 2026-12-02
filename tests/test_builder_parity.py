@@ -1,7 +1,6 @@
 """Builder parity (phase 14 task 14): contacts, STEP coordinate systems, collision preview and
 Check, Open package."""
 
-
 import pytest
 
 from core.schema import Pose
