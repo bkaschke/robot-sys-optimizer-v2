@@ -65,6 +65,10 @@ DEV_DIRS = (
     "Lib/site-packages/ruff/",
     "etc/conda/test-files/",  # packages' own test inputs (deep paths)
     "Library/lib/qt6/qml/Qt/test/",
+    "Library/lib/objects-Release/",  # Qt build objects
+    "share/ri/",  # Ruby's documentation (Ruby comes in as a dependency; nothing here uses it)
+    "Lib/ruby/",
+    "Lib/site-packages/trame",  # pyvista's web viewer (the Qt app draws with VTK directly)
 )
 DEV_FILES = ("Library/bin/ruff.exe", "Scripts/ruff.exe", "Scripts/pytest.exe", "Scripts/py.test.exe")
 KEEP_TESTS = ("numpy/testing/",)  # imported at run time by numpy / scipy
