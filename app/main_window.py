@@ -38,6 +38,7 @@ from app.study_panel import StudyPanel
 from app.targets_panel import TargetsPanel
 from app.undo import QtCommand
 from app.viewport import Viewport
+from app.walkthrough import Walkthrough
 from core.schema import Project
 from doc.commands import SetItems
 from doc.document import Document
@@ -129,6 +130,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Builder"], self.docks["Studies"])
         self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
+        self.walk = Walkthrough(self)
         self._menus()
         name, gs = load_settings()
         self.view.apply_graphics(gs)
@@ -181,6 +183,10 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        hm = mb.addMenu("&Help")
+        self._act(hm, "&Start page", self.start_page)
+        self.walk_action = self._act(hm, "First &quote walkthrough", lambda on: self.walk.set_on(on))
+        self.walk_action.setCheckable(True)
         self.toolbars: dict[str, QToolBar] = {}
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
@@ -221,6 +227,12 @@ class MainWindow(QMainWindow):
         self.view.apply_graphics(PRESETS[name])
         save_settings(name, PRESETS[name])
         self._mark_preset(name)
+
+    def start_page(self) -> None:
+        from app.start_page import StartPage
+
+        self._start = StartPage(self)
+        self._start.show()
 
     def graphics_settings(self) -> None:
         from app.graphics_dialog import GraphicsDialog

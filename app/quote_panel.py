@@ -54,6 +54,7 @@ class QuotePanel(QWidget):
                 "Export PDF...", lambda: self.export(), "Write the report (HTML and PDF)."
             ),
         }
+        self.actions = actions
         for r, step in enumerate(LABELS):
             title = QLabel()
             note = QLabel()
@@ -152,6 +153,13 @@ class QuotePanel(QWidget):
             title.setText(f"{'✓' if st.done else '○'}  {LABELS[step]}")
             note.setText(st.missing)
             note.setVisible(bool(st.missing))
+        walk = getattr(self.w, "walk", None)
+        if walk is not None:
+            walk.update()
+
+    def step_widget(self, step: str):
+        """The control of a step (highlighted by the walkthrough)."""
+        return self.actions[step]
 
     def document_changed(self) -> None:
         self.reported = False

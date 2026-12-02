@@ -17,6 +17,11 @@ def main(argv: list[str]) -> int:
     w.activateWindow()
     if len(argv) > 1:
         w.open_folder(Path(argv[1]))
+    else:
+        from app.start_page import show_at_start
+
+        if show_at_start():
+            w.start_page()
     return qapp.exec()
 
 
