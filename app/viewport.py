@@ -297,13 +297,38 @@ class Viewport(QWidget):
         p.render()
 
     def _apply_edges(self) -> None:
-        a = getattr(self, "_part_actor", None)
-        if a is None or self.doc is None or self.doc.project.part is None:
+        """CAD-style feature edges (creases over 30 deg and open boundaries) as lines over the part,
+        not every triangle edge; moved with the part, shown per the graphics settings."""
+        old = getattr(self, "_edges_actor", None)
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+            if old in self.actors["part"]:
+                self.actors["part"].remove(old)
+            self._edges_actor = None
+        pd = self._part_full
+        if pd is None or not self.graphics.edges:
             return
-        prop = a.GetProperty()
-        large = self._part_full is not None and self._part_full.n_cells > LOD_FACES
-        prop.SetEdgeVisibility(bool(self.graphics.edges and not large))
-        prop.SetEdgeColor(0.3, 0.35, 0.42)
+        if getattr(self, "_edges_of", None) is not pd:
+            self._edges_pd = pd.extract_feature_edges(
+                feature_angle=30,
+                boundary_edges=True,
+                feature_edges=True,
+                manifold_edges=False,
+                non_manifold_edges=False,
+            )
+            self._edges_of = pd
+        if self._edges_pd.n_cells == 0:
+            return
+        self._edges_actor = self._add(
+            "part",
+            self._edges_pd,
+            self.doc.T_world_part(),
+            color="#3a4452",
+            line_width=1.5,
+            pickable=False,
+            lighting=False,
+            smooth_shading=False,
+        )
 
     def _lod(self, moving: bool) -> None:
         a = getattr(self, "_part_actor", None)

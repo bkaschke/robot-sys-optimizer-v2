@@ -27,6 +27,7 @@ from app.graphics import PRESETS, load_settings, save_settings
 from app.model_tree import ModelTree
 from app.pick_tools import MODES, PickTools
 from app.properties import PropertiesPanel
+from app.targets_panel import TargetsPanel
 from app.undo import QtCommand
 from app.viewport import Viewport
 from core.schema import Project
@@ -78,16 +79,23 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.workspaces)
         lay.addWidget(self.view, 1)
         self.setCentralWidget(center)
+        self.hint = QLabel()  # before the panels: they report through say()
+        self.targets = TargetsPanel(self)
+        self.tree.item_selected.connect(self._tree_selected)
+        self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
             ("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Targets", self.targets, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
             dock.setWidget(w)
             dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
             self.addDockWidget(area, dock)
-        self.hint = QLabel()
+            self.docks[title] = dock
+        self.tabifyDockWidget(self.docks["Properties"], self.docks["Targets"])
+        self.docks["Targets"].raise_()
         self.statusBar().addWidget(self.hint, 1)
         self._menus()
         name, gs = load_settings()
@@ -217,11 +225,14 @@ class MainWindow(QMainWindow):
         self.view.set_document(doc)
         self.tools.document_changed()
         self.set_tool_mode("Orbit")
+        self.targets.refresh()
 
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
         if item == "part":
             self.tools.document_changed()
+        if item in ("targets", "features", "part"):
+            self.targets.refresh()
         self.tree.rebuild()
         self.props.reload()
 
@@ -316,8 +327,15 @@ class MainWindow(QMainWindow):
         self.say(f"{Path(path).name}: {len(self.doc.part_mesh().faces)} triangles")
         return True
 
-    def add_point(self, p, n) -> None:  # filled in by the targets panel (phase 3 task 4)
-        self.say("Make or pick a target group first (Targets panel).")
+    def add_point(self, p, n) -> None:
+        self.targets.add_point(p, n)
 
     def delete_points(self, p, radius, n, stroke) -> None:
-        self.say("Make or pick a target group first (Targets panel).")
+        self.targets.delete_points(p, radius, n, stroke)
+
+    def _tree_selected(self, item_id: str) -> None:
+        if item_id.startswith("targets/"):
+            self.targets.select_group(item_id.split("/", 1)[1])
+            self.docks["Targets"].raise_()
+        elif item_id in ("part", "robot"):
+            self.docks["Properties"].raise_()
