@@ -54,7 +54,7 @@ def _fine_mesh(doc, max_edge: float) -> trimesh.Trimesh:
 
     while count(max_edge) > MAX_FACES:
         max_edge *= 1.25
-    key = (id(m), len(m.faces), round(max_edge, 6))
+    key = (id(m), len(m.faces), tuple(np.round(m.bounds, 6).ravel()), round(max_edge, 6))
     hit = _SUB.get(key)
     if hit is not None:
         return hit

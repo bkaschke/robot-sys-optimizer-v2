@@ -382,6 +382,20 @@ class PlanPanel(QWidget):
             return cv.from_paths(pp.out_doc, out, cfg), "tool path"
         return cv.from_targets(doc, sol, res), "nearest target"
 
+    def document_changed(self) -> None:
+        """Another document: nothing of the shown plan stays in the view."""
+        self._shown = None
+        self._overlays()
+
+    def follow(self, item: str) -> None:
+        """Keep the shown plan's colours, coverage and ghosts in step with a changed ``item``."""
+        if self._shown is None:
+            return
+        if item in ("targets", "results"):
+            self.show_plan(self._shown[0])  # colours and areas follow the new points / plans
+        elif item in ("part", "robot", "axis", "tool", "system"):
+            self._overlays()
+
     def _overlays(self) -> None:
         """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
         doc, view = self.doc, self.w.view

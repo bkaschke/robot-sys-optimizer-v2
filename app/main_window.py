@@ -305,6 +305,7 @@ class MainWindow(QMainWindow):
         self.targets.refresh()
         self.setup.refresh()
         self.jog.refresh()
+        self.plan.document_changed()
         self.plan.refresh()
         self.quote.document_changed()
         self.paths.clear()
@@ -322,6 +323,7 @@ class MainWindow(QMainWindow):
             self.jog.refresh()
         if item in ("results", "system", "optimizer", "targets"):
             self.plan.refresh()
+        self.plan.follow(item)
         self.quote.refresh()
         if item in ("results", "targets"):
             self.paths.document_changed(item)

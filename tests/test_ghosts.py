@@ -69,3 +69,43 @@ def test_markers_and_ghosts(qtbot, monkeypatch):
     finally:
         w.undo_stack.setClean()
         w.close()
+
+
+@pytest.mark.gui
+def test_overlays_follow_document_changes(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from app.main_window import MainWindow
+    from app.undo import QtCommand
+    from doc.commands import SetItem
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.show()
+    try:
+        assert w.open_folder(ROOT / "examples" / "rail_long_part")
+        p, v = w.plan, w.view
+        p.preset.setCurrentIndex(p.preset.findData("quick"))
+        assert p.run(block=True)
+        p.show_cov.setChecked(True)
+        p.show_markers.setChecked(True)
+        p.show_ghosts.setChecked(True)
+        cov, ghosts = v.coverage_actor, v.stop_actors("ghosts")
+        assert cov is not None and ghosts
+        # fewer targets: the coverage is drawn again from the new targets
+        t = w.doc.get("targets")
+        new = t.model_copy(update={"points": t.points[:-3]})
+        w.undo_stack.push(QtCommand(SetItem(w.doc, "targets", new, "drop points")))
+        assert v.coverage_actor is not None and v.coverage_actor is not cov
+        # the robot moved: ghosts drawn again
+        ghosts = v.stop_actors("ghosts")
+        w.undo_stack.push(QtCommand(SetItem(w.doc, "robot", w.doc.get("robot").model_copy(), "robot")))
+        assert v.stop_actors("ghosts") and v.stop_actors("ghosts")[0] is not ghosts[0]
+        # another project: nothing of this plan stays in the view
+        assert w.open_folder(ROOT / "examples" / "mandrel_spar")
+        assert v.stop_actors("markers") == [] and v.stop_actors("ghosts") == []
+        assert v.coverage_actor is None
+    finally:
+        w.undo_stack.setClean()
+        w.close()
