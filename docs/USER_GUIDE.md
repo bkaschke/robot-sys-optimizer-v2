@@ -65,6 +65,12 @@ plus the rotation matrix. Teach these as user frames; no built paths needed.
 tree): how that body collides: auto (reduce large meshes), same as visual, reduced triangles, convex
 hull or a wrap (offset shell). Saved with the project; plans made before the change show out of date.
 
+*Builder*: *Open package...* loads a saved package folder to change it (contacts, collision settings
+and coordinate systems as saved). A STEP mesh part keeps its coordinate systems: *From coordinate
+system* ▸ *Add TCP here* puts a TCP exactly on one. *(advanced)* *Contact parts* per TCP (the parts
+allowed to touch the work), and *Collision geometry*: the package's mode, *Show collision shapes*
+(blue wireframe) and *Check* (names, stages, travel, meshes and their collision copies).
+
 *Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
 targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
 ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and

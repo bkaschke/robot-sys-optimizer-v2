@@ -16,6 +16,7 @@ from core.urdf_package import (
     Part,
     check,
     collision_files,
+    safe,
     to_base,
     to_tool,
     write_package,
@@ -157,6 +158,58 @@ class Builder:
 
     def check(self) -> list[str]:
         return check(self.pkg)
+
+    # --- phase 14: contacts, STEP coordinate systems, open --------------------------------------
+
+    def set_contacts(self, i: int, parts: list[str]) -> None:
+        """The parts of TCP ``i`` that touch the work (contact checks skip them)."""
+        names = {x.name for x in self.pkg.parts}
+        tcps = list(self.pkg.tcps)
+        keep = [n for n in parts if n in names]
+        faces = {k: v for k, v in tcps[i].contact_faces.items() if k in keep}
+        tcps[i] = tcps[i].model_copy(update={"contact_parts": keep, "contact_faces": faces})
+        self.set_tcps(tcps)
+
+    def set_datums(self, i: int, datums: dict[str, Pose]) -> None:
+        """STEP coordinate systems of part ``i`` (part frame)."""
+        self.set_part(i, self.pkg.parts[i].model_copy(update={"datums": dict(datums)}))
+
+    def datum_names(self) -> list[str]:
+        """'part: datum' for every coordinate system of every part."""
+        return [f"{x.name}: {d}" for x in self.pkg.parts for d in x.datums]
+
+    def tcp_from_datum(self, label: str, name: str | None = None) -> Frame:
+        """A new TCP at the coordinate system ``label`` ('part: datum'), in the package frame."""
+        from core.transforms import matrix_to_pose, pose_to_matrix
+
+        part, _, d = label.partition(": ")
+        x = next((x for x in self.pkg.parts if x.name == part and d in x.datums), None)
+        if x is None:
+            raise ValueError(f"no coordinate system {label!r}")
+        T = pose_to_matrix(x.pose) @ pose_to_matrix(x.datums[d])
+        taken = {t.name for t in self.pkg.tcps}
+        name = name or d
+        k = 2
+        base = name
+        while name in taken:
+            name, k = f"{base}_{k}", k + 1
+        f = Frame(name=name[:64], pose=matrix_to_pose(T))
+        self.set_tcps([*self.pkg.tcps, f])
+        return f
+
+    def open(self, folder: Path, work: Path) -> Path:
+        """Load a saved package folder (its package.yaml as authored: contacts, collision,
+        coordinate systems); its meshes are copied under ``work``. Returns the URDF."""
+        from core.urdf_package import open_package, zip_folder
+
+        folder = Path(folder)
+        if not folder.is_dir():
+            raise ValueError(f"not a folder: {folder}")
+        dest = Path(work) / "opened" / safe(folder.name)
+        pkg, urdf = open_package(zip_folder(folder), dest)
+        self.pkg = pkg
+        self.mesh_dir = urdf.parent / "meshes"
+        return urdf
 
     def write(self, dest: Path, mesh_dir: Path | None = None) -> Path:
         """The package folder (replaced); returns the URDF."""
