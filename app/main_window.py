@@ -1,0 +1,246 @@
+"""The main window (design 7.1): menus, the workspace bar, model tree | 3D view | properties, status.
+
+One document at a time; the GUI thread is its only writer (design 6.3). Opening an example opens it
+read-only: *Save* on it asks for a new folder, so the shipped examples are never changed (user note
+in v1: "autosave should not change example files").
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoStack
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFileDialog,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QTabBar,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.graphics import PRESETS, load_settings, save_settings
+from app.model_tree import ModelTree
+from app.properties import PropertiesPanel
+from app.viewport import Viewport
+from doc.files import ProjectError, open_project, save_project
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+WORKSPACES = {
+    "Quote": "Quote: load a part, pick the surfaces, choose the equipment, run, report.",
+    "Layout": "Layout: place stations, compare robots and axes, size the tool.",
+    "Paths & Programs": "Paths & Programs: paths over the targets, playback, robot programs, cycle time.",
+    "Builder": "Builder: make tools, external axes, robots and part packages.",
+}
+APP_NAME = "Robot System Optimizer"
+
+
+def examples() -> list[Path]:
+    return (
+        sorted(p for p in EXAMPLES.iterdir() if (p / "project.json").is_file()) if EXAMPLES.is_dir() else []
+    )
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.doc = None
+        self.is_example = False
+        self.undo_stack = QUndoStack(self)
+        self.undo_stack.cleanChanged.connect(lambda clean: self.setWindowModified(not clean))
+        self.resize(1500, 900)
+
+        self.view = Viewport(self)
+        self.tree = ModelTree()
+        self.props = PropertiesPanel(self.undo_stack)
+        self.tree.item_selected.connect(self.props.show_item)
+        self.tree.visibility_changed.connect(self.view.set_visible)
+
+        center = QWidget()
+        lay = QVBoxLayout(center)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.workspaces = QTabBar()
+        for name in WORKSPACES:
+            self.workspaces.addTab(name.replace("&", "&&"))
+        self.workspaces.currentChanged.connect(self._workspace)
+        lay.addWidget(self.workspaces)
+        lay.addWidget(self.view, 1)
+        self.setCentralWidget(center)
+        for title, w, area in (
+            ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
+            ("Properties", self.props, Qt.DockWidgetArea.RightDockWidgetArea),
+        ):
+            dock = QDockWidget(title, self)
+            dock.setObjectName(title)
+            dock.setWidget(w)
+            dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
+            self.addDockWidget(area, dock)
+        self.hint = QLabel()
+        self.statusBar().addWidget(self.hint, 1)
+        self._menus()
+        name, gs = load_settings()
+        self.view.apply_graphics(gs)
+        self._mark_preset(name)
+        self._workspace(0)
+        self._title()
+
+    # --- menus and toolbars ---------------------------------------------------------------
+
+    def _act(self, menu, text, slot, shortcut=None, tip=""):
+        a = QAction(text, self)
+        a.triggered.connect(slot)
+        if shortcut is not None:
+            a.setShortcut(shortcut)
+        if tip:
+            a.setStatusTip(tip)
+        menu.addAction(a)
+        return a
+
+    def _menus(self) -> None:
+        mb = self.menuBar()
+        f = mb.addMenu("&File")
+        self._act(f, "&Open project...", self.open_dialog, QKeySequence.StandardKey.Open)
+        ex = f.addMenu("Open &example")
+        for p in examples():
+            self._act(ex, p.name.replace("_", " "), lambda _=False, p=p: self.open_folder(p))
+        f.addSeparator()
+        self._act(f, "&Save", self.save, QKeySequence.StandardKey.Save)
+        self._act(f, "Save &as...", self.save_as, QKeySequence.StandardKey.SaveAs)
+        f.addSeparator()
+        self._act(f, "&Quit", self.close, QKeySequence.StandardKey.Quit)
+        e = mb.addMenu("&Edit")
+        u = self.undo_stack.createUndoAction(self, "&Undo")
+        u.setShortcut(QKeySequence.StandardKey.Undo)
+        r = self.undo_stack.createRedoAction(self, "&Redo")
+        r.setShortcut(QKeySequence.StandardKey.Redo)
+        e.addActions([u, r])
+        v = mb.addMenu("&View")
+        self.view_actions = []
+        for name, key in (("Fit", "F"), ("Iso", "0"), ("Top", "7"), ("Front", "1"), ("Right", "3")):
+            n = name.lower()
+            self.view_actions.append(self._act(v, name, lambda _=False, n=n: self.view.view(n), key))
+        g = v.addMenu("&Graphics")
+        self.preset_group = QActionGroup(self)
+        for name in PRESETS:
+            a = self._act(g, name, lambda _=False, n=name: self.set_preset(n))
+            a.setCheckable(True)
+            self.preset_group.addAction(a)
+        self.toolbars: dict[str, QToolBar] = {}
+        for ws in WORKSPACES:
+            tb = QToolBar(ws, self)
+            tb.setObjectName(f"tb_{ws}")
+            tb.setMovable(False)
+            tb.addActions(self.view_actions)
+            self.addToolBar(tb)
+            self.toolbars[ws] = tb
+
+    def _workspace(self, i: int) -> None:
+        name = self.workspaces.tabText(i).replace("&&", "&")
+        for ws, tb in self.toolbars.items():
+            tb.setVisible(ws == name)
+        self.hint.setText(WORKSPACES[name])
+
+    def set_preset(self, name: str) -> None:
+        self.view.apply_graphics(PRESETS[name])
+        save_settings(name, PRESETS[name])
+        self._mark_preset(name)
+
+    def _mark_preset(self, name: str) -> None:
+        for a in self.preset_group.actions():
+            a.setChecked(a.text() == name)
+
+    # --- document -------------------------------------------------------------------------
+
+    def _title(self) -> None:
+        if self.doc is None or self.doc.folder is None:
+            self.setWindowTitle(f"{APP_NAME}[*]")
+        else:
+            ro = " (example: Save makes a copy)" if self.is_example else ""
+            self.setWindowTitle(f"{self.doc.folder.name}{ro}[*] — {APP_NAME}")
+
+    def open_dialog(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Open project folder")
+        if d:
+            self.open_folder(Path(d))
+
+    def open_folder(self, folder: Path) -> bool:
+        """Open a v1 or v2 project folder. A folder that cannot be opened leaves the current
+        document as it is and says why."""
+        if not self.maybe_save():
+            return False
+        try:
+            doc = open_project(Path(folder))
+        except ProjectError as e:
+            QMessageBox.warning(self, "Cannot open the project", str(e))
+            return False
+        self.set_document(doc)
+        self.is_example = Path(folder).resolve().parent == EXAMPLES.resolve()
+        self._title()
+        return True
+
+    def set_document(self, doc) -> None:
+        self.undo_stack.clear()
+        self.doc = doc
+        doc.listeners.append(self._doc_changed)
+        self.tree.set_document(doc)
+        self.props.set_document(doc)
+        self.view.set_document(doc)
+
+    def _doc_changed(self, item: str) -> None:
+        self.view.refresh(item)
+        self.tree.rebuild()
+        self.props.reload()
+
+    def save(self) -> bool:
+        if self.doc is None:
+            return False
+        if self.is_example or self.doc.folder is None:
+            return self.save_as()
+        save_project(self.doc)
+        self.undo_stack.setClean()
+        return True
+
+    def save_as(self) -> bool:
+        if self.doc is None:
+            return False
+        d = QFileDialog.getExistingDirectory(self, "Save the project in folder")
+        if not d:
+            return False
+        dest = Path(d)
+        if dest.resolve().parent == EXAMPLES.resolve():
+            QMessageBox.warning(self, "Choose another folder", "The shipped examples are kept as they are.")
+            return False
+        save_project(self.doc, dest)
+        self.is_example = False
+        self.undo_stack.setClean()
+        self._title()
+        return True
+
+    def maybe_save(self) -> bool:
+        """True when it is fine to drop the current document (saved, discarded or nothing to lose)."""
+        if self.doc is None or self.undo_stack.isClean():
+            return True
+        r = QMessageBox.question(
+            self,
+            "Unsaved changes",
+            "Save the changes to this project first?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+        )
+        if r == QMessageBox.StandardButton.Save:
+            return self.save()
+        return r == QMessageBox.StandardButton.Discard
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt name
+        if self.maybe_save():
+            self.view.close()
+            event.accept()
+        else:
+            event.ignore()

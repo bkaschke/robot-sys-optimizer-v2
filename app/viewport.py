@@ -50,13 +50,7 @@ class Viewport(QWidget):
         p = self.plotter
         p.set_background("#f4f6f8", top="#c9d3df")
         p.add_camera_orientation_widget()  # the view cube
-        self._floor = p.add_mesh(
-            pv.Plane(i_size=20, j_size=20, i_resolution=20, j_resolution=20),
-            style="wireframe",
-            color="#aab4c0",
-            opacity=0.35,
-            pickable=False,
-        )
+        self._floor = None
         iren = p.iren.interactor
         iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
         iren.AddObserver("EndInteractionEvent", lambda *_: self._lod(False))
@@ -67,7 +61,35 @@ class Viewport(QWidget):
         self.doc = doc
         for k in DRAWN:
             self._draw(k)
+        self._draw_floor()
         self.view("iso")
+
+    def scene_bounds(self) -> tuple[float, ...] | None:
+        """(xmin, xmax, ymin, ymax, zmin, zmax) of the drawn items (not the floor), or None."""
+        b = [a.GetBounds() for k in DRAWN for a in self.actors[k] if a.GetVisibility()]
+        if not b:
+            return None
+        B = np.array(b, float)
+        return (B[:, 0].min(), B[:, 1].max(), B[:, 2].min(), B[:, 3].max(), B[:, 4].min(), B[:, 5].max())
+
+    def _draw_floor(self) -> None:
+        """A floor grid at z = 0 a little larger than the cell, in 0.5 m / 1 m squares."""
+        if self._floor is not None:
+            self.plotter.remove_actor(self._floor, render=False)
+            self._floor = None
+        b = self.scene_bounds()
+        if b is None:
+            return
+        cx, cy = (b[0] + b[1]) / 2, (b[2] + b[3]) / 2
+        size = float(np.ceil(max(b[1] - b[0], b[3] - b[2], 2.0) * 1.4))
+        cell = 0.5 if size <= 12 else 1.0
+        n = max(int(size / cell), 1)
+        plane = pv.Plane(
+            center=(cx, cy, 0.0), i_size=n * cell, j_size=n * cell, i_resolution=n, j_resolution=n
+        )
+        self._floor = self.plotter.add_mesh(
+            plane, style="wireframe", color="#9aa6b4", opacity=0.4, pickable=False, reset_camera=False
+        )
 
     def refresh(self, item: str) -> None:
         """Redraw what depends on ``item`` (a document item id)."""
@@ -136,9 +158,8 @@ class Viewport(QWidget):
             color=PART_COLOR,
             smooth_shading=False,
             pickable=True,
-            pbr=True,
-            metallic=0.1,
-            roughness=0.6,
+            specular=0.35,
+            specular_power=20,
         )
         self._part_actor = a
         self._apply_edges()
@@ -161,7 +182,7 @@ class Viewport(QWidget):
             m = load_visual(getattr(go, "meshPath", ""), go.meshScale)
             if m is not None:
                 T = T_world_univ @ np.asarray(gd.oMg[gid].homogeneous)
-                self._add("robot", to_pv(m), T, color=ROBOT_COLOR, pbr=True, metallic=0.3, roughness=0.4)
+                self._add("robot", to_pv(m), T, color=ROBOT_COLOR, specular=0.35, specular_power=20)
 
     def _draw_tool(self, doc) -> None:
         tm, r = doc.tool_model(), doc.robot_model()
@@ -175,9 +196,8 @@ class Viewport(QWidget):
                 to_pv(hl.mesh),
                 T_world_flange @ T_fh @ hl.T_head_link,
                 color=TOOL_COLOR,
-                pbr=True,
-                metallic=0.2,
-                roughness=0.5,
+                specular=0.35,
+                specular_power=20,
             )
 
     def _draw_axis(self, doc) -> None:
@@ -232,7 +252,8 @@ class Viewport(QWidget):
             dist = max(cam.distance, 1.0)
             cam.position = tuple(fp - d * dist)
             cam.up = up
-        p.reset_camera(render=False)
+        b = self.scene_bounds()
+        p.reset_camera(render=False, bounds=b) if b is not None else p.reset_camera(render=False)
         p.render()
 
     def apply_graphics(self, gs: GraphicsSettings) -> None:

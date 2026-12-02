@@ -1,0 +1,127 @@
+"""The model tree (design 7.1): the document's items like a CAD feature tree. A tick shows or hides
+an item in the 3D view; a study whose inputs changed shows a warning icon and says which (design
+6.2: out of date marks, never a block)."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QStyle, QTreeWidget, QTreeWidgetItem
+
+ROLE = Qt.ItemDataRole.UserRole
+NAMES = {
+    "part": "the part",
+    "targets": "targets",
+    "robot": "the robot",
+    "tool": "the tool",
+    "axis": "the external axis",
+    "stayouts": "stay-out zones",
+    "optimizer": "optimizer settings",
+}
+
+
+class ModelTree(QTreeWidget):
+    item_selected = Signal(str)  # item id: "part", "targets/<group>", "study/<key>", ...
+    visibility_changed = Signal(str, bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setHeaderHidden(True)
+        self.doc = None
+        self._items: dict[str, QTreeWidgetItem] = {}
+        self._hidden: set[str] = set()
+        self._building = False
+        self.itemSelectionChanged.connect(self._selected)
+        self.itemChanged.connect(self._changed)
+
+    def set_document(self, doc) -> None:
+        self.doc = doc
+        self._hidden.clear()
+        self.rebuild()
+
+    # --- building -------------------------------------------------------------------------
+
+    def _add(
+        self, parent, item_id: str, text: str, checkable: bool = False, tip: str = ""
+    ) -> QTreeWidgetItem:
+        it = QTreeWidgetItem([text])
+        it.setData(0, ROLE, item_id)
+        if tip:
+            it.setToolTip(0, tip)
+        if checkable:
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            hidden = item_id in self._hidden
+            it.setCheckState(0, Qt.CheckState.Unchecked if hidden else Qt.CheckState.Checked)
+        (parent.addChild if parent is not None else self.addTopLevelItem)(it)
+        self._items[item_id] = it
+        return it
+
+    def rebuild(self) -> None:
+        """Re-read the document (cheap: a few dozen rows); keeps the selection and open folders."""
+        sel = self.current_id()
+        self._building = True
+        self.clear()
+        self._items = {}
+        doc = self.doc
+        if doc is None:
+            self._building = False
+            return
+        p = doc.project
+        part = p.part.mesh.replace("\\", "/").rsplit("/", 1)[-1] if p.part else "none"
+        self._add(None, "part", f"Part  {part}", checkable=p.part is not None)
+        tg = self._add(None, "targets", f"Targets  ({len(p.targets.points)})", checkable=True)
+        counts: dict[str, int] = {}
+        for pt in p.targets.points:
+            counts[pt.group] = counts.get(pt.group, 0) + 1
+        for g in p.targets.groups:
+            frozen = "  (frozen)" if g.name in doc.frozen_groups else ""
+            tip = "Points kept as made in v1; regenerate them to edit the settings." if frozen else ""
+            self._add(tg, f"targets/{g.name}", f"{g.name}  ({counts.get(g.name, 0)}){frozen}", tip=tip)
+        robot = (p.robot.name or p.robot.urdf) if p.robot else "none"
+        self._add(None, "robot", f"Robot  {robot}", checkable=p.robot is not None)
+        tool = p.end_effector.name if p.end_effector else "none"
+        self._add(None, "tool", f"Tool  {tool}", checkable=p.end_effector is not None)
+        axis = p.base.carrier if p.base.mode == "movable" else "none (fixed base)"
+        self._add(None, "axis", f"External axis  {axis}", checkable=True)
+        self._add(None, "stayouts", f"Stay-out zones  ({len(p.stayouts)})", checkable=bool(p.stayouts))
+        st = self._add(None, "studies", f"Studies  ({len(p.results)})")
+        warn = self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning)
+        for sol in p.results:
+            it = self._add(st, f"study/{sol.key}", sol.label or sol.key)
+            changed = doc.out_of_date(sol.key)
+            if changed == ["v1"]:
+                it.setIcon(0, warn)
+                it.setToolTip(0, "From v1 — re-run to check it against v2.")
+            elif changed:
+                it.setIcon(0, warn)
+                what = ", ".join(NAMES.get(c, c) for c in changed)
+                it.setToolTip(0, f"Out of date: {what} changed ({', '.join(changed)}) — re-run.")
+            else:
+                it.setToolTip(0, "Up to date.")
+        self.expandAll()
+        if sel in self._items:
+            self.setCurrentItem(self._items[sel])
+        self._building = False
+
+    # --- selection and visibility -----------------------------------------------------------
+
+    def current_id(self) -> str | None:
+        it = self.currentItem()
+        return it.data(0, ROLE) if it is not None else None
+
+    def select(self, item_id: str) -> None:
+        self.setCurrentItem(self._items[item_id])
+
+    def set_checked(self, item_id: str, on: bool) -> None:
+        self._items[item_id].setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    def _selected(self) -> None:
+        if not self._building and (k := self.current_id()):
+            self.item_selected.emit(k)
+
+    def _changed(self, it: QTreeWidgetItem, col: int) -> None:
+        if self._building or not (it.flags() & Qt.ItemFlag.ItemIsUserCheckable):
+            return
+        k = it.data(0, ROLE)
+        on = it.checkState(0) == Qt.CheckState.Checked
+        (self._hidden.discard if on else self._hidden.add)(k)
+        self.visibility_changed.emit(k, on)
