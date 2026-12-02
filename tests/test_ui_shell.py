@@ -173,3 +173,25 @@ def test_loading_bar_ends_on_failure(win):
     win.paths._progress("building paths", 0.5)  # noqa: SLF001
     win.paths._failed("Cancelled")  # noqa: SLF001
     assert not win.busy_bar.isVisible()
+
+
+def test_playback_under_the_view(win):
+    from PySide6.QtWidgets import QGroupBox
+
+    p = win.paths
+    bar = p.playbar
+    assert not bar.isVisible()
+    assert all(g.title() != "Playback" for g in p.findChildren(QGroupBox))
+    for wdg in (p.slider, p.play_btn, p.speed, p.sample_info):
+        assert bar.isAncestorOf(wdg)
+    assert win.centralWidget().isAncestorOf(bar)
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    win.plan.preset.setCurrentIndex(win.plan.preset.findData("quick"))
+    assert win.plan.run(block=True) and p.build(block=True)
+    assert bar.isVisible() and p.slider.maximum() > 0
+    vy = win.view.mapTo(win, win.view.rect().bottomLeft()).y()
+    assert bar.mapTo(win, bar.rect().topLeft()).y() >= vy  # below the view
+    p.slider.setValue(5)
+    assert "stop" in p.sample_info.text()
+    p.clear()
+    assert not bar.isVisible()

@@ -84,26 +84,31 @@ class PathsPanel(QWidget):
         f.addRow(self.status)
         lay.addWidget(g)
 
-        g = QGroupBox("Playback")
-        v = QVBoxLayout(g)
+        # playback: a bar under the 3D view (the window places ``playbar``), shown once paths exist
+        from PySide6.QtWidgets import QWidget
+
+        self.playbar = QWidget()
+        self.playbar.setObjectName("playbar")
+        row = QHBoxLayout(self.playbar)
+        row.setContentsMargins(6, 3, 6, 3)
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setFixedWidth(70)
+        self.play_btn.clicked.connect(self.toggle)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.valueChanged.connect(self.go_to)
-        v.addWidget(self.slider)
-        row = QHBoxLayout()
-        self.play_btn = QPushButton("Play")
-        self.play_btn.clicked.connect(self.toggle)
         self.speed = QComboBox()
         for x in (0.5, 1.0, 2.0, 5.0, 10.0):
             self.speed.addItem(f"{x:g}x", x)
         self.speed.setCurrentIndex(1)
         self.speed.setToolTip("Playback speed against the cycle time.")
         self.sample_info = QLabel()
+        self.sample_info.setMinimumWidth(220)
         row.addWidget(self.play_btn)
+        row.addWidget(self.slider, 1)
         row.addWidget(self.speed)
-        row.addWidget(self.sample_info, 1)
-        v.addLayout(row)
-        lay.addWidget(g)
+        row.addWidget(self.sample_info)
+        self.playbar.setVisible(False)
 
         g = QGroupBox("Program and cycle time")
         v = QVBoxLayout(g)
@@ -134,6 +139,7 @@ class PathsPanel(QWidget):
         on = self.out is not None
         for wdg in (self.slider, self.play_btn):
             wdg.setEnabled(on)
+        self.playbar.setVisible(on)
 
     def settings(self) -> PathSettings:
         return PathSettings(

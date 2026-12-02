@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
         self.real = RealCellPanel(self)
         self.builder = BuilderPanel(self)
         self.study = StudyPanel(self)
+        lay.addWidget(self.paths.playbar)  # path playback under the view
         self.tree.item_selected.connect(self._tree_selected)
         self.tree.properties_requested.connect(self.show_properties)
         self.docks: dict[str, QDockWidget] = {}
