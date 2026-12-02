@@ -130,6 +130,10 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.busy_label)
         self.statusBar().addPermanentWidget(self.busy_bar)
         self.idle()
+        from app.capture import Capture
+
+        self.capture = Capture(self)
+        self.statusBar().addPermanentWidget(self.capture.badge)
         self.walk = Walkthrough(self)
         self._menus()
         name, gs = load_settings()
@@ -145,6 +149,14 @@ class MainWindow(QMainWindow):
         self._title()
 
     # --- menus and toolbars ---------------------------------------------------------------
+
+    def _record(self, on: bool) -> None:
+        if on:
+            self.capture.start()
+        else:
+            self.capture.stop()
+        self.record_action.setChecked(self.capture.recording)
+        self.record_action.setText("Stop &recording" if self.capture.recording else "&Record video")
 
     def _act(self, menu, text, slot, shortcut=None, tip=""):
         a = QAction(text, self)
@@ -197,6 +209,26 @@ class MainWindow(QMainWindow):
         self.advanced_action.setToolTip(
             "Show the expert settings (planner methods, tool shape, tolerances...)."
         )
+        v.addSeparator()
+        self._act(
+            v,
+            "&Screenshot",
+            lambda: self.capture.screenshot(),
+            "F12",
+            "Save the view (or the window, see below) as a PNG and copy it to the clipboard.",
+        )
+        self.record_action = self._act(
+            v, "&Record video", self._record, "Ctrl+F12", "Start / stop recording the view as an MP4."
+        )
+        self.record_action.setCheckable(True)
+        a = self._act(v, "Capture the whole &window", lambda on: setattr(self.capture, "whole", on))
+        a.setCheckable(True)
+        a.setStatusTip(
+            "Screenshots and recordings show the whole window, panels included, not just the view."
+        )
+        a = self._act(v, "Also save a &GIF", lambda on: setattr(self.capture, "gif", on))
+        a.setCheckable(True)
+        a.setStatusTip("When a recording stops, also write an animated GIF (10 frames a second).")
         hm = mb.addMenu("&Help")
         self.guide_action = self._act(hm, "&User guide", self.show_guide, "F1")
         self._act(hm, "&Start page", self.start_page)

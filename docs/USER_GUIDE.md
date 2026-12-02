@@ -43,6 +43,13 @@ needs.
 
 ## Placing and planning
 
+**Screenshots and videos** (View menu): *Screenshot* (F12) saves the 3D view as a PNG and copies it
+to the clipboard (paste it straight into an e-mail or a document). *Record video* (Ctrl+F12) starts
+recording (a red *REC* timer in the status bar); Ctrl+F12 again stops it and saves an MP4 that plays
+at the speed things happened on screen (path playback included). *Capture the whole window* takes
+the panels too; *Also save a GIF* writes an animated GIF beside the MP4 (for slides or chat). Files
+go to the project's `screenshots` folder (an example or unsaved project asks where).
+
 **Advanced mode** (View ▸ Advanced mode, Ctrl+Shift+A; remembered): shows the expert settings,
 marked below with *(advanced)*. With it off the panels show only what most jobs need.
 
