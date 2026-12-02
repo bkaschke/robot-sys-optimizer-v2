@@ -41,15 +41,15 @@ def test_tool_optimizer_uses_project_geometry(monkeypatch):
     d.set("collision", CollisionGeometry(bodies={"tool": BodyGeom(mode="hull")}))
     seen = {}
 
-    class Done(Exception):
+    class StopRunError(Exception):
         pass
 
     def fake(*a, **k):
         seen["geom"] = dict(cc.current().geom)
-        raise Done
+        raise StopRunError
 
     monkeypatch.setattr(tg, "optimize_tool", fake)
-    with pytest.raises(Done):
+    with pytest.raises(StopRunError):
         optimize_tool(d)
     assert seen["geom"]["tool"].mode == "hull"
     assert "tool" not in cc.current().geom  # restored afterwards
