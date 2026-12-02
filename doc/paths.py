@@ -152,6 +152,16 @@ def _score(plan, cycle: dict) -> tuple:
     return (bad, round(float(cycle["total"]), 3))
 
 
+def user_frames_csv(doc, sol) -> tuple[str, str]:
+    """(CSV text, convention): robot base -> part frame per stop of ``sol`` in the robot's frame
+    convention (core.userframe: UR rotation vector, FANUC W P R, plus the rotation matrix)."""
+    from core.userframe import userframe_csv, userframe_rows
+
+    conv = doc.robot_model().spec.frame_convention
+    rows = userframe_rows(sol, doc.get("axis"), doc.T_world_base(), doc.T_world_part(), conv)
+    return userframe_csv(rows, conv), conv
+
+
 def build_paths(doc, sol, results, settings: PathSettings | None = None, progress=None, cancelled=None):
     """The paths of plan ``sol`` (``results``: its point results). Raises ValueError with the
     reason when it cannot build; ``core.paths`` raises CancelledError on cancel."""

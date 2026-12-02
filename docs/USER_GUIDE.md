@@ -57,6 +57,10 @@ shortest tour), moves between groups (direct or via home), timing (time-optimal 
 joint jump limit, the lift between runs, and *Coordinated motion*: on a rail or gantry the carrier
 follows the tool while the arm works (one pass per face) instead of stop-and-go.
 
+*Export user frames...* (Paths panel): userframes.csv, one row per stop of the chosen plan, with the
+part frame in the robot base frame in the robot's own format (UR x y z rx ry rz; FANUC X Y Z W P R)
+plus the rotation matrix. Teach these as user frames; no built paths needed.
+
 *Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
 targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
 ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and

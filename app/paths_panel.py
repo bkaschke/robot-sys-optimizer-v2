@@ -128,9 +128,18 @@ class PathsPanel(QWidget):
         self.table.setHorizontalHeaderLabels(["Stop", *[k.capitalize() for k in KINDS], "Total (s)"])
         self.table.verticalHeader().setVisible(False)
         v.addWidget(self.table, 1)
+        row = QHBoxLayout()
         b = QPushButton("Export CSV...")
         b.clicked.connect(lambda: self.export_csv())
-        v.addWidget(b)
+        row.addWidget(b)
+        b = QPushButton("Export user frames...")
+        b.setToolTip(
+            "Robot base to part frame at each stop of the chosen plan, in the robot's own format "
+            "(UR x y z rx ry rz, FANUC X Y Z W P R) plus the rotation matrix: teach these as user frames."
+        )
+        b.clicked.connect(lambda: self.export_user_frames())
+        row.addWidget(b)
+        v.addLayout(row)
         lay.addWidget(g, 1)
         self._enable()
 
@@ -484,6 +493,23 @@ class PathsPanel(QWidget):
             self.w.say(f"Cannot write the program: {e}")
             return None
         self.w.say(f"Program written: {path}")
+        return path
+
+    def export_user_frames(self, folder: Path | None = None) -> Path | None:
+        from doc.paths import user_frames_csv
+
+        sol, _ = self.selected_plan()
+        if sol is None or self.doc.project.part is None:
+            self.w.say("Run a plan first.")
+            return None
+        folder = self._folder(folder, "Folder for the user frames CSV")
+        if folder is None:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        text, conv = user_frames_csv(self.doc, sol)
+        path = folder / "userframes.csv"
+        path.write_text(text, encoding="utf-8")
+        self.w.say(f"User frames ({conv}) written: {path}")
         return path
 
     def export_csv(self, folder: Path | None = None) -> Path | None:
