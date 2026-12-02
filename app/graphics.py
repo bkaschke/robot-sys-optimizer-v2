@@ -15,12 +15,15 @@ class GraphicsSettings:
     shadows: bool = False
     edges: bool = True  # feature edges on parts
     lod_while_moving: bool = True  # simplified display while the view moves
+    transparency: bool = False  # depth peeling: correct overlap of transparent items (slower)
 
 
 PRESETS: dict[str, GraphicsSettings] = {
     "Performance": GraphicsSettings(aa="none", ssao=False, shadows=False, edges=False, lod_while_moving=True),
     "Balanced": GraphicsSettings(aa="fxaa", ssao=False, shadows=False, edges=True, lod_while_moving=True),
-    "Quality": GraphicsSettings(aa="msaa", ssao=True, shadows=True, edges=True, lod_while_moving=False),
+    "Quality": GraphicsSettings(
+        aa="msaa", ssao=True, shadows=True, edges=True, lod_while_moving=False, transparency=True
+    ),
 }
 DEFAULT = "Balanced"
 

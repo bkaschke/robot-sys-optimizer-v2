@@ -396,8 +396,25 @@ class Viewport(QWidget):
             p.enable_anti_aliasing(gs.aa)
         (p.enable_ssao if gs.ssao else p.disable_ssao)()
         (p.enable_shadows if gs.shadows else p.disable_shadows)()
+        (p.enable_depth_peeling if gs.transparency else p.disable_depth_peeling)()
         self._apply_edges()
         p.render()
+
+    def measure_fps(self, frames: int = 10) -> float:
+        """Frames per second of full redraws of the current scene, the camera turning a little."""
+        import time
+
+        p = self.plotter
+        cam = p.camera
+        p.render()
+        t0 = time.perf_counter()
+        for _ in range(frames):
+            cam.Azimuth(1.0)
+            p.render()
+        dt = time.perf_counter() - t0
+        cam.Azimuth(-float(frames))
+        p.render()
+        return frames / dt if dt > 0 else float("inf")
 
     def _apply_edges(self) -> None:
         """CAD-style feature edges (creases over 30 deg and open boundaries) as lines over the part,

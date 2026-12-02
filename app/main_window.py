@@ -179,6 +179,8 @@ class MainWindow(QMainWindow):
             a = self._act(g, name, lambda _=False, n=name: self.set_preset(n))
             a.setCheckable(True)
             self.preset_group.addAction(a)
+        g.addSeparator()
+        self._act(g, "&Settings...", self.graphics_settings)
         self.toolbars: dict[str, QToolBar] = {}
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
@@ -219,6 +221,11 @@ class MainWindow(QMainWindow):
         self.view.apply_graphics(PRESETS[name])
         save_settings(name, PRESETS[name])
         self._mark_preset(name)
+
+    def graphics_settings(self) -> None:
+        from app.graphics_dialog import GraphicsDialog
+
+        GraphicsDialog(self).exec()
 
     def _mark_preset(self, name: str) -> None:
         for a in self.preset_group.actions():
