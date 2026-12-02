@@ -131,9 +131,18 @@ def sites(doc):
     return CarrierSites(doc.carrier(), doc.part_mesh(), doc.T_world_part(), obstacles=obstacles(doc))
 
 
+def collision_config(doc):
+    """The process's collision settings with the project's geometry per body."""
+    from core.collision_config import current
+    from core.collision_mesh import Geom
+
+    bodies = doc.get("collision").bodies
+    geom = {k: Geom(mode=b.mode, faces=b.faces, wrap_mm=b.wrap_mm) for k, b in bodies.items()}
+    return current().replace(geom=geom)
+
+
 def build_checker(doc, robot, site_obj, workers: int = 1, say=None, check=None):
     """The exact checker (part, carrier bodies, stay-out zones); a check pool when workers > 1."""
-    from core.collision_config import current
     from core.feasibility import CheckSettings
     from core.stayout import scene_entries
     from opt.parallel import CheckerSpec, pool_for
@@ -148,7 +157,7 @@ def build_checker(doc, robot, site_obj, workers: int = 1, say=None, check=None):
         bb,
         wb,
         scene_entries(obstacles(doc)),
-        collision=current(),
+        collision=collision_config(doc),
         check=check or CheckSettings(),
     )
     checker = cs.build()

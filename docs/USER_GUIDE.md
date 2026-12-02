@@ -61,6 +61,10 @@ follows the tool while the arm works (one pass per face) instead of stop-and-go.
 part frame in the robot base frame in the robot's own format (UR x y z rx ry rz; FANUC X Y Z W P R)
 plus the rotation matrix. Teach these as user frames; no built paths needed.
 
+*Collision geometry* (*advanced*; right-click the robot, tool, external axis or part in the model
+tree): how that body collides: auto (reduce large meshes), same as visual, reduced triangles, convex
+hull or a wrap (offset shell). Saved with the project; plans made before the change show out of date.
+
 *Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
 targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
 ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and

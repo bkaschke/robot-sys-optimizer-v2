@@ -69,6 +69,9 @@ class MainWindow(QMainWindow):
         self.props = PropertiesPanel(self.undo_stack)
         self.tree.item_selected.connect(self.props.show_item)
         self.tree.visibility_changed.connect(self.view.set_visible)
+        from app.collision_menu import collision_actions
+
+        self.tree.extra_actions = lambda item_id: collision_actions(self, item_id)
 
         center = QWidget()
         lay = QVBoxLayout(center)

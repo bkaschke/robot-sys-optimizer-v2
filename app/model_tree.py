@@ -32,6 +32,7 @@ class ModelTree(QTreeWidget):
         self._items: dict[str, QTreeWidgetItem] = {}
         self._hidden: set[str] = set()
         self._building = False
+        self.extra_actions = None  # fn(item_id) -> [QAction] (the window adds its own entries)
         self.itemSelectionChanged.connect(self._selected)
         self.itemChanged.connect(self._changed)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -129,6 +130,8 @@ class ModelTree(QTreeWidget):
             a = QAction("Hide" if on else "Show", self)
             a.triggered.connect(lambda: self.set_checked(item_id, not on))
             out.append(a)
+        if self.extra_actions is not None:
+            out += self.extra_actions(item_id)
         return out
 
     def _menu(self, pos) -> None:
