@@ -1,0 +1,77 @@
+name: scanner
+process: scanning
+urdf: assets/tools/scanner/scanner.urdf
+T_flange_mount:
+  xyz:
+  - 0.0
+  - 0.0
+  - 0.0
+  rpy:
+  - 0.0
+  - 0.0
+  - 0.0
+extension:
+  type: straight
+  L:
+  - 0.0
+  - 0.4
+  theta_deg:
+  - 0.0
+  - 0.0
+  d:
+  - 0.0
+  - 0.0
+  roll_deg:
+  - 0.0
+  - 0.0
+  x:
+  - 0.0
+  - 0.0
+  y:
+  - 0.0
+  - 0.0
+  z:
+  - 0.05
+  - 0.5
+  rx_deg:
+  - 0.0
+  - 0.0
+  ry_deg:
+  - 0.0
+  - 0.0
+  rz_deg:
+  - 0.0
+  - 0.0
+  radius: 0.03
+  nominal:
+    L: 0.1
+    theta_deg: 0.0
+    d: 0.0
+    roll_deg: 0.0
+    x: 0.0
+    y: 0.0
+    z: 0.1
+    rx_deg: 0.0
+    ry_deg: 0.0
+    rz_deg: 0.0
+tcps:
+- name: sensor
+  T_head_tcp:
+    xyz:
+    - 0.0
+    - 0.0
+    - 0.12
+    rpy:
+    - 0.0
+    - 0.0
+    - 0.0
+  contact_links: []
+  contact_faces: {}
+tolerances:
+  spin_deg: free
+  tilt_deg: 3.0
+  standoff_m:
+  - 0.15
+  - 0.25
+line_of_sight: true
+approach_m: 0.0
