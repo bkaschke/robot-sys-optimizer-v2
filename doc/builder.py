@@ -172,9 +172,8 @@ class Builder:
         """Write the package to ``dest`` and return the project items it sets (one undo step for
         the caller): a tool -> ``{"tool"}``; a rail, gantry or mobile robot -> ``{"axis", "system",
         ["robot"]}``. A part package is used through doc.files.import_part."""
-        from core.carrier import Carrier
         from core.transforms import matrix_to_pose
-        from doc.system import SystemSettings
+        from doc.system import SystemSettings, base_pose_on
 
         problems = self.check()
         if problems:
@@ -192,7 +191,5 @@ class Builder:
         values = {"axis": base, "system": SystemSettings(kind=self.pkg.kind, drive=old.drive, lift=old.lift)}
         robot = doc.get("robot")
         if robot is not None:  # the robot onto the new carriage, the axes mid-travel
-            c = Carrier(base)
-            mid = {n: float((lo + hi) / 2) for n, (lo, hi) in zip(c.dofs, c.bounds, strict=True)}
-            values["robot"] = robot.model_copy(update={"base_pose": matrix_to_pose(c.T_world_base(mid))})
+            values["robot"] = robot.model_copy(update={"base_pose": matrix_to_pose(base_pose_on(base))})
         return values

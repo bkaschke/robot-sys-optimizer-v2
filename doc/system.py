@@ -259,6 +259,15 @@ def make_base(
     raise ValueError(f"unknown system {kind!r}; one of {', '.join(SYSTEMS)}")
 
 
+def base_pose_on(base: Base) -> np.ndarray:
+    """World pose of the robot base on the carriage, the axes mid-travel."""
+    from core.carrier import Carrier
+
+    c = Carrier(base)
+    mid = {n: float((lo + hi) / 2) for n, (lo, hi) in zip(c.dofs, c.bounds, strict=True)}
+    return c.T_world_base(mid)
+
+
 def infer_settings(base: Base) -> SystemSettings:
     """Settings for a carrier made without them (v1 projects)."""
     if base.mode != "movable":
