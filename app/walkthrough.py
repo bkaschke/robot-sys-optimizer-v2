@@ -26,7 +26,6 @@ class Walkthrough:
             act.blockSignals(False)
         if on:
             self.w.docks["Quote"].raise_()
-            self.w.workspaces.setCurrentIndex(0)
         self.update()
 
     def _clear(self) -> None:

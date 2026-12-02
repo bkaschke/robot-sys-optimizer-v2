@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QTabBar,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -46,12 +45,6 @@ from doc.files import ProjectError, import_part, open_project, save_project
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
-WORKSPACES = {
-    "Quote": "Quote: load a part, pick the surfaces, choose the equipment, run, report.",
-    "Layout": "Layout: place stations, compare robots and axes, size the tool.",
-    "Paths & Programs": "Paths & Programs: paths over the targets, playback, robot programs, cycle time.",
-    "Builder": "Builder: make tools, external axes, robots and part packages.",
-}
 APP_NAME = "Robot System Optimizer"
 
 
@@ -81,11 +74,6 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(center)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.workspaces = QTabBar()
-        for name in WORKSPACES:
-            self.workspaces.addTab(name.replace("&", "&&"))
-        self.workspaces.currentChanged.connect(self._workspace)
-        lay.addWidget(self.workspaces)
         lay.addWidget(self.view, 1)
         self.setCentralWidget(center)
         self.hint = QLabel()  # before the panels: they report through say()
@@ -135,7 +123,8 @@ class MainWindow(QMainWindow):
         name, gs = load_settings()
         self.view.apply_graphics(gs)
         self._mark_preset(name)
-        self._workspace(0)
+        # the Builder shows only the package it makes while its panel is in front
+        self.docks["Builder"].visibilityChanged.connect(self.builder.show)
         self._title()
 
     # --- menus and toolbars ---------------------------------------------------------------
@@ -188,7 +177,6 @@ class MainWindow(QMainWindow):
         self._act(hm, "&Start page", self.start_page)
         self.walk_action = self._act(hm, "First &quote walkthrough", lambda on: self.walk.set_on(on))
         self.walk_action.setCheckable(True)
-        self.toolbars: dict[str, QToolBar] = {}
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
         self._act(e, "&Clear the selection", lambda: self.tools.clear(), "Esc")
@@ -203,27 +191,14 @@ class MainWindow(QMainWindow):
             self.mode_actions[mode] = a
         self.mode_actions["Orbit"].setChecked(True)
         self.targets.add_tool_buttons(self.mode_actions)
-        for ws in WORKSPACES:
-            tb = QToolBar(ws, self)
-            tb.setObjectName(f"tb_{ws}")
-            tb.setMovable(False)
-            tb.addActions(self.view_actions)
-            if ws in ("Quote", "Layout"):
-                tb.addSeparator()
-                tb.addActions([self.mode_actions[m] for m in ("Orbit", "Face")])  # the rest: Targets panel
-            self.addToolBar(tb)
-            self.toolbars[ws] = tb
-
-    def _workspace(self, i: int) -> None:
-        name = self.workspaces.tabText(i).replace("&&", "&")
-        for ws, tb in self.toolbars.items():
-            tb.setVisible(ws == name)
-        self.hint.setText(WORKSPACES[name])
-        dock = {"Quote": "Quote", "Paths & Programs": "Paths", "Builder": "Builder"}.get(name)
-        if dock and dock in getattr(self, "docks", {}):  # a workspace's own panel comes with it
-            self.docks[dock].raise_()
-        if hasattr(self, "builder"):
-            self.builder.show(name == "Builder")
+        tb = QToolBar("View", self)
+        tb.setObjectName("tb_view")
+        tb.setMovable(False)
+        tb.addActions(self.view_actions)
+        tb.addSeparator()
+        tb.addActions([self.mode_actions[m] for m in ("Orbit", "Face")])  # the rest: Targets panel
+        self.addToolBar(tb)
+        self.toolbar = tb
 
     def set_preset(self, name: str) -> None:
         self.view.apply_graphics(PRESETS[name])

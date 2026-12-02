@@ -14,14 +14,15 @@ walkthrough* highlights the next thing to do.
   *Save* makes a copy in a folder you choose.
 - **New project**: File ▸ New project, then follow the Quote steps.
 - The window has the **model tree** (left), the **3D view** (centre) and the **panels** (right,
-  as tabs). The tabs above the view switch **workspaces**: each brings its own toolbar and panel.
+  as tabs: Quote, Plan, Paths, Builder, ...). One toolbar holds the views and the Orbit / Face
+  mouse tools.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
 
 ## Quote
 
-The Quote workspace takes a part to a price-ready answer in five steps; each says what it still
+The Quote panel takes a part to a price-ready answer in five steps; each says what it still
 needs.
 
 1. **Part**: *Open part...* takes a STEP file (CAD faces kept: one click picks a whole face) or
@@ -36,9 +37,9 @@ needs.
 5. **Report**: *Export PDF...* writes the report (HTML and PDF) with the view, the stops and the
    cycle time.
 
-## Layout
+## Placing and planning
 
-The Layout workspace is for placing and comparing by hand:
+These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
@@ -64,7 +65,7 @@ The Layout workspace is for placing and comparing by hand:
   smooth region, *Add point*, *Delete points*. *Orbit* and *Face* stay on the toolbar; picking
   *Orbit* ends an edit tool.
 
-## Paths & Programs
+## Paths and programs
 
 - **Build paths** over the selected plan: the order of the points at each stop, the moves between
   them and the drives between stops, checked for collisions.
@@ -74,7 +75,7 @@ The Layout workspace is for placing and comparing by hand:
 
 ## Builder
 
-The Builder workspace makes your own equipment from boxes, cylinders and meshes (STL, OBJ, PLY,
+The Builder panel makes your own equipment from boxes, cylinders and meshes (STL, OBJ, PLY,
 STEP): an **end effector** (with its TCPs), a **rail**, a **gantry**, a **mobile robot** (*Add
 mobile base*, *Add vertical stage*) or a **part** package. While the Builder is open the 3D view
 shows only the package.

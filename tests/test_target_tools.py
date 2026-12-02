@@ -22,10 +22,9 @@ def win(qtbot, monkeypatch):
 
 
 def test_toolbars_keep_orbit_and_face_only(win):
-    for ws in ("Quote", "Layout"):
-        names = {a.text() for a in win.toolbars[ws].actions()}
-        assert {"Orbit", "Face"} <= names
-        assert not names & set(EDIT)
+    names = {a.text() for a in win.toolbar.actions()}
+    assert {"Orbit", "Face"} <= names
+    assert not names & set(EDIT)
 
 
 def test_targets_panel_buttons(win):
