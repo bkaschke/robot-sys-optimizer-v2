@@ -26,8 +26,8 @@ needs.
 
 1. **Part**: *Open part...* takes a STEP file (CAD faces kept: one click picks a whole face) or
    an STL / OBJ / PLY mesh (units guessed from its size).
-2. **Surfaces**: *Pick faces* and click the faces to work on (Brush and Fill on the toolbar paint
-   areas), choose the process (sanding, scanning or grinding) and *Make targets*. The process sets
+2. **Surfaces**: *Pick faces* and click the faces to work on (Brush and Fill in the Targets panel
+   paint areas), choose the process (sanding, scanning or grinding) and *Make targets*. The process sets
    the point spacing and how far the tool may tilt or stand off.
 3. **Equipment**: the robot, the tool and how the robot is carried (fixed, pedestal, rail, floor
    X-Y rails, overhead gantry, mobile base, mobile base with lift).
@@ -45,8 +45,24 @@ The Layout workspace is for placing and comparing by hand:
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
 - **Plan** panel: presets *Quick*, *Thorough*, *Rules only*, *Check only*; the most stops allowed;
   the edge-point check. A plan made before a change is marked out of date in the model tree.
+  - **Costs** (click to open): what the planner trades off, e.g. the cost of an extra stop, of
+    carrier travel, of an arm configuration change at a stop, of joint motion or cycle time. Hover
+    a value for what raising it does; *Reset to defaults* puts them back. Each change is one undo
+    step and marks earlier plans out of date: plan again to see its effect.
+  - **Show on the part**, for the plan selected in the list:
+    - *Coverage of each stop*: the part painted in each stop's colour. Once the Paths panel has
+      built the plan's paths it is the stripe the tool sweeps (the TCP's scan width, else the target
+      spacing); before that, the area nearest each stop's targets. Another shade of a stop's colour
+      = the same stop reaching that area in another arm configuration (elbow / wrist flip).
+      Grey = not covered.
+    - *Stop markers*: a numbered disc on the floor at each stop.
+    - *Robot ghosts*: a see-through robot, tool and carriage at every stop at once, in the stop's
+      colour, posed at the stop's first point (home pose for a plan opened from a file).
 - **Targets** panel: target groups, how each was made (grid, projected, even, raster), their
-  tolerances and path pattern; hand edits are kept when a group is re-made.
+  tolerances and path pattern; hand edits are kept when a group is re-made. **Edit on the part**
+  holds the mouse tools: *Brush +/−* paint or erase the selection, *Fill +/−* select or unselect a
+  smooth region, *Add point*, *Delete points*. *Orbit* and *Face* stay on the toolbar; picking
+  *Orbit* ends an edit tool.
 
 ## Paths & Programs
 

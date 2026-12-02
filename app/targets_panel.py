@@ -56,6 +56,8 @@ class TargetsPanel(QWidget):
         self._edit = 0
         self._loading = False
         lay = QVBoxLayout(self)
+        self._lay = lay
+        self.tool_buttons: dict = {}
 
         g = QGroupBox("Group")
         gl = QHBoxLayout(g)
@@ -130,6 +132,25 @@ class TargetsPanel(QWidget):
         self._show_method_fields()
 
     # --- document ---------------------------------------------------------------------------
+
+    def add_tool_buttons(self, actions: dict) -> None:
+        """The mouse tools that edit the selection and the points, on the window's mode actions
+        (one checked at a time with Orbit / Face on the toolbar)."""
+        from PySide6.QtWidgets import QGridLayout, QSizePolicy, QToolButton
+
+        from app.pick_tools import HINTS
+
+        g = QGroupBox("Edit on the part (mouse tools)")
+        grid = QGridLayout(g)
+        names = ("Brush +", "Fill +", "Add point", "Brush −", "Fill −", "Delete points")
+        for i, name in enumerate(names):
+            b = QToolButton()
+            b.setDefaultAction(actions[name])
+            b.setToolTip(HINTS.get(name, name))
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            grid.addWidget(b, i // 3, i % 3)
+            self.tool_buttons[name] = b
+        self._lay.insertWidget(0, g)
 
     @property
     def doc(self):
