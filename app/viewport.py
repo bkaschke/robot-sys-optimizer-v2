@@ -51,6 +51,7 @@ class Viewport(QWidget):
         self.doc = None
         self.actors: dict[str, list] = {k: [] for k in DRAWN}
         self.isolated = False  # the project's items hidden (Builder workspace)
+        self._edges_actor = None  # feature edges of the part (graphics settings)
         self.visible: dict[str, bool] = dict.fromkeys(DRAWN, True)
         self.graphics: GraphicsSettings = PRESETS["Balanced"]
         self._part_full = self._part_lod = None
@@ -426,7 +427,8 @@ class Viewport(QWidget):
                 self.actors["part"].remove(old)
             self._edges_actor = None
         pd = self._part_full
-        if pd is None or not self.graphics.edges:
+        # VTK's shadow pass cannot draw lines (shader error 'vertexVC' undeclared): no edges then
+        if pd is None or not self.graphics.edges or self.graphics.shadows:
             return
         if getattr(self, "_edges_of", None) is not pd:
             self._edges_pd = pd.extract_feature_edges(

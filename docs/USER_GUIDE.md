@@ -98,7 +98,8 @@ the finished runs and does the rest (also after a crash).
 View ▸ Graphics: *Performance*, *Balanced* or *Quality*, or *Settings...* for the switches behind
 them (anti-aliasing, ambient occlusion, shadows, feature edges, transparency quality, simplified
 display while the view moves). *Measure frame rate* shows how smooth the current scene is; above
-about 20 frames per second feels smooth. The settings are kept for you, not per project.
+about 20 frames per second feels smooth. With shadows on, feature edges are not drawn (the 3D
+engine cannot shadow lines). The settings are kept for you, not per project.
 
 ## Files
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -17,15 +17,17 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.graphics import store
+
 KEY = "start/show"
 
 
 def show_at_start() -> bool:
-    return str(QSettings("rso", "rso2").value(KEY, True)).lower() in ("true", "1")
+    return str(store().value(KEY, True)).lower() in ("true", "1")
 
 
 def _set_show(on: bool) -> None:
-    QSettings("rso", "rso2").setValue(KEY, bool(on))
+    store().setValue(KEY, bool(on))
 
 
 def describe(folder: Path) -> str:

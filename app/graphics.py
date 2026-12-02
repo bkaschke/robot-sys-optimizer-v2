@@ -22,19 +22,21 @@ PRESETS: dict[str, GraphicsSettings] = {
     "Performance": GraphicsSettings(aa="none", ssao=False, shadows=False, edges=False, lod_while_moving=True),
     "Balanced": GraphicsSettings(aa="fxaa", ssao=False, shadows=False, edges=True, lod_while_moving=True),
     "Quality": GraphicsSettings(
-        aa="msaa", ssao=True, shadows=True, edges=True, lod_while_moving=False, transparency=True
+        aa="msaa", ssao=True, shadows=False, edges=True, lod_while_moving=False, transparency=True
     ),
 }
 DEFAULT = "Balanced"
 
 
-def _store() -> QSettings:
-    return QSettings("rso", "rso2")
+def store() -> QSettings:
+    """The per-user settings. Uses ``QSettings.defaultFormat()`` (the registry on Windows; the
+    tests switch it to an ini file in their temporary folder)."""
+    return QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "rso", "rso2")
 
 
 def load_settings() -> tuple[str, GraphicsSettings]:
     """(preset name or "Custom", settings) last saved by this user."""
-    s = _store()
+    s = store()
     name = str(s.value("graphics/preset", DEFAULT))
     if name in PRESETS:
         return name, PRESETS[name]
@@ -46,7 +48,7 @@ def load_settings() -> tuple[str, GraphicsSettings]:
 
 
 def save_settings(name: str, gs: GraphicsSettings) -> None:
-    s = _store()
+    s = store()
     s.setValue("graphics/preset", name)
     for k, v in asdict(gs).items():
         s.setValue(f"graphics/{k}", v)

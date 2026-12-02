@@ -56,3 +56,29 @@ def test_frame_rate(win):
     fps = d.measure()
     assert fps > 0 and "frames" in d.fps.text()
     d.reject()
+
+
+def test_settings_stay_out_of_the_registry():
+    from app.graphics import store
+
+    assert store().fileName().lower().endswith(".ini")  # tests/conftest.py: never the user's registry
+
+
+def test_shadows_draw_no_edge_lines(win):
+    """VTK's shadow pass cannot draw lines (shader error 'vertexVC' undeclared): no feature edges
+    while shadows are on, and the Quality preset keeps the edges instead of shadows."""
+    from dataclasses import replace
+
+    from app.graphics import PRESETS
+    from app.graphics_dialog import GraphicsDialog
+
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    assert PRESETS["Quality"].edges and not PRESETS["Quality"].shadows
+    win.view.apply_graphics(replace(PRESETS["Balanced"], shadows=True))
+    assert win.view._edges_actor is None
+    win.view.apply_graphics(PRESETS["Balanced"])
+    assert win.view._edges_actor is not None
+    d = GraphicsDialog(win)
+    d.switches["shadows"].setChecked(True)
+    assert not d.switches["edges"].isEnabled()
+    d.reject()

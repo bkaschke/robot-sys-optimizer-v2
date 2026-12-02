@@ -24,7 +24,7 @@ CUSTOM = "Custom"
 AA = {"none": "Off", "fxaa": "FXAA (fast)", "msaa": "MSAA (smooth, slower)"}
 SWITCHES = {
     "ssao": ("Ambient occlusion", "Darker creases and corners: reads shapes better, costs GPU time."),
-    "shadows": ("Shadows", "Shadows from the scene light; slow on large parts."),
+    "shadows": ("Shadows", "Shadows from the scene light; slow on large parts; no feature edges then."),
     "edges": ("Feature edges", "CAD-style lines on part creases and borders."),
     "transparency": ("Transparency quality", "Correct overlap of see-through items (depth peeling); slower."),
     "lod_while_moving": (
@@ -99,6 +99,7 @@ class GraphicsDialog(QDialog):
         self.w.view.apply_graphics(PRESETS[name])
 
     def _changed(self) -> None:
+        self.switches["edges"].setEnabled(not self.switches["shadows"].isChecked())
         if self._loading:
             return
         gs = self.settings()
