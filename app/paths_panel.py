@@ -39,6 +39,8 @@ class PathsPanel(QWidget):
         super().__init__()
         self.w = window
         self.out = None
+        self.out_doc = None  # the document the paths were built in (a changer part: its own tool)
+        self._tkey = None  # the project's targets the paths belong to
         self._worker = None
         self.path_view = PathView(window.view)
         self._clock = 0.0
@@ -163,9 +165,11 @@ class PathsPanel(QWidget):
             self.status.setText(reason)
             return False
         settings = self.settings()
+        part = self.doc_for(sol)
+        self._pending = (part, targets_key(doc))
 
         def job(progress, cancelled):
-            return build_paths(doc, sol, res, settings, lambda f: progress("building paths", f), cancelled)
+            return build_paths(part, sol, res, settings, lambda f: progress("building paths", f), cancelled)
 
         self.pause()
         if block:
@@ -201,12 +205,25 @@ class PathsPanel(QWidget):
         self.status.setText(text)
         self.w.say(text)
 
+    def doc_for(self, sol):
+        """The document to build ``sol`` in: a tool changer part is built with its own tool."""
+        tool = (sol.provenance or {}).get("tool")
+        own = self.doc.get("tool")
+        if not tool or own is None or tool == own.name:
+            return self.doc
+        from doc.changer import with_tool
+
+        by_id = {p.id: p.group for p in self.doc.get("targets").points}
+        groups = sorted({by_id[int(i)] for i in sol.assignment if int(i) in by_id})
+        return with_tool(self.doc, tool, groups)
+
     def _finished(self, out) -> None:
         self._done()
-        if self.doc is None or out.targets_key != targets_key(self.doc):
+        part, tkey = getattr(self, "_pending", (self.doc, None))
+        if self.doc is None or tkey != targets_key(self.doc):
             self.status.setText("The targets changed while building: build again.")
             return
-        self.out = out
+        self.out, self.out_doc, self._tkey = out, part, tkey
         self.bar.setValue(1000)
         counts = {k: v for k, v in out.plan.counts().items() if v}
         issues = ", ".join(f"{v} {k}" for k, v in counts.items()) or "no issues"
@@ -215,7 +232,7 @@ class PathsPanel(QWidget):
             text += f" {out.home_note}"
         self.status.setText(text)
         self.w.say(text)
-        fmt = program_format(self.doc)
+        fmt = program_format(part)
         if fmt is not None:
             self.fmt.setCurrentIndex(self.fmt.findData(fmt))
         self._draw_path()
@@ -233,11 +250,11 @@ class PathsPanel(QWidget):
             P = [s.T_part_tcp[:3, 3] for s in st.samples if s.kind in ("", "lift", "retreat")]
             if P:
                 runs.append(np.array(P))
-        m = self.doc.part_mesh()
+        m = self.out_doc.part_mesh()
         self.path_view.show(runs, float(np.linalg.norm(m.extents)) if m is not None else 1.0)
 
     def _fill_table(self) -> None:
-        rows = cycle_table(self.doc, self.out)
+        rows = cycle_table(self.out_doc, self.out)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             for c, key in enumerate(("stop", *KINDS, "total")):
@@ -251,12 +268,12 @@ class PathsPanel(QWidget):
             return
         doc = self.doc
         keys = {s.key for s in doc.get("results")} if doc is not None else set()
-        if doc is None or self.out.key not in keys or self.out.targets_key != targets_key(doc):
+        if doc is None or self.out.key not in keys or self._tkey != targets_key(doc):
             self.clear()
 
     def clear(self) -> None:
         self.pause()
-        self.out = None
+        self.out = self.out_doc = self._tkey = None
         self.path_view.clear()
         self.table.setRowCount(0)
         self.slider.blockSignals(True)
@@ -335,7 +352,7 @@ class PathsPanel(QWidget):
         if folder is None:
             return None
         try:
-            path = export_program(self.doc, self.out, self.fmt.currentData(), folder)
+            path = export_program(self.out_doc, self.out, self.fmt.currentData(), folder)
         except ValueError as e:
             self.w.say(f"Cannot write the program: {e}")
             return None
@@ -351,6 +368,6 @@ class PathsPanel(QWidget):
             return None
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "cycle_time.csv"
-        path.write_text(cycle_csv(cycle_table(self.doc, self.out)), encoding="utf-8")
+        path.write_text(cycle_csv(cycle_table(self.out_doc, self.out)), encoding="utf-8")
         self.w.say(f"Cycle time written: {path}")
         return path

@@ -37,7 +37,7 @@ def _split(win):
     win.undo_stack.push(QtCommand(SetItem(win.doc, "targets", Targets(groups=groups, points=pts), "split")))
 
 
-def test_changer_plan(win):
+def test_changer_plan(win, tmp_path):
     assert win.open_folder(ROOT / "examples" / "rail_long_part")
     _split(win)
     rc = win.real
@@ -49,6 +49,16 @@ def test_changer_plan(win):
     sols = win.doc.get("results")
     assert [s.provenance.get("tool") for s in sols] == ["orbital_sander", "scanner"]
     assert "change" in win.hint.text().lower()
+    # the scanner part's paths and program use the scanner
+    win.plan.table.selectRow(1)
+    assert win.paths.build(block=True)
+    assert win.paths.out_doc.get("tool").name == "scanner"
+    assert win.paths.out is not None  # not dropped as 'other targets'
+    prog = win.paths.export_program(tmp_path)
+    from doc.changer import with_tool
+
+    T = with_tool(win.doc, "scanner").tool_model().T_flange_tcp(win.paths.out.plan.samples[0].tcp)
+    assert f"{T[2, 3]:.6f}"[:5] in prog.read_text(encoding="utf-8")
 
 
 def test_feedback_replan(win, tmp_path):
