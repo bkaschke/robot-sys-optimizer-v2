@@ -184,6 +184,7 @@ class MainWindow(QMainWindow):
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
         hm = mb.addMenu("&Help")
+        self.guide_action = self._act(hm, "&User guide", self.show_guide, "F1")
         self._act(hm, "&Start page", self.start_page)
         self.walk_action = self._act(hm, "First &quote walkthrough", lambda on: self.walk.set_on(on))
         self.walk_action.setCheckable(True)
@@ -227,6 +228,25 @@ class MainWindow(QMainWindow):
         self.view.apply_graphics(PRESETS[name])
         save_settings(name, PRESETS[name])
         self._mark_preset(name)
+
+    def show_guide(self) -> None:
+        """The user guide (docs/USER_GUIDE.md) in a dock beside the view."""
+        if "Guide" not in self.docks:
+            from PySide6.QtWidgets import QTextBrowser
+
+            self.guide = QTextBrowser()
+            self.guide.setOpenExternalLinks(True)
+            path = ROOT / "docs" / "USER_GUIDE.md"
+            text = path.read_text(encoding="utf-8") if path.is_file() else "The user guide is missing."
+            self.guide.setMarkdown(text)
+            dock = QDockWidget("Guide", self)
+            dock.setObjectName("Guide")
+            dock.setWidget(self.guide)
+            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+            self.tabifyDockWidget(self.docks["Model"], dock)
+            self.docks["Guide"] = dock
+        self.docks["Guide"].show()
+        self.docks["Guide"].raise_()
 
     def start_page(self) -> None:
         from app.start_page import StartPage

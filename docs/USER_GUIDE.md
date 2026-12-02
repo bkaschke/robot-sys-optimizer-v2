@@ -1,0 +1,120 @@
+# Robot System Optimizer: user guide
+
+The program answers three questions about a robot cell: **where the robot should stand** (and on
+which external axis), **which tool fits** and **how long the job takes**. Every answer is checked
+point by point: a target counts as reached only when the robot can put the tool on it without
+hitting anything.
+
+Press **F1** to open this guide. Help ▸ *Start page* lists the examples; Help ▸ *First quote
+walkthrough* highlights the next thing to do.
+
+## Start
+
+- **Open an example** from the start page (or File ▸ Open example). Examples open read-only:
+  *Save* makes a copy in a folder you choose.
+- **New project**: File ▸ New project, then follow the Quote steps.
+- The window has the **model tree** (left), the **3D view** (centre) and the **panels** (right,
+  as tabs). The tabs above the view switch **workspaces**: each brings its own toolbar and panel.
+- Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
+  Front (1), Right (3).
+- Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
+
+## Quote
+
+The Quote workspace takes a part to a price-ready answer in five steps; each says what it still
+needs.
+
+1. **Part**: *Open part...* takes a STEP file (CAD faces kept: one click picks a whole face) or
+   an STL / OBJ / PLY mesh (units guessed from its size).
+2. **Surfaces**: *Pick faces* and click the faces to work on (Brush and Fill on the toolbar paint
+   areas), choose the process (sanding, scanning or grinding) and *Make targets*. The process sets
+   the point spacing and how far the tool may tilt or stand off.
+3. **Equipment**: the robot, the tool and how the robot is carried (fixed, pedestal, rail, floor
+   X-Y rails, overhead gantry, mobile base, mobile base with lift).
+4. **Run**: *Run quick plan* finds the stops of the robot. Stops are coloured in the view; the
+   Plan panel lists the plans, best first.
+5. **Report**: *Export PDF...* writes the report (HTML and PDF) with the view, the stops and the
+   cycle time.
+
+## Layout
+
+The Layout workspace is for placing and comparing by hand:
+
+- **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
+  travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+- **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
+- **Plan** panel: presets *Quick*, *Thorough*, *Rules only*, *Check only*; the most stops allowed;
+  the edge-point check. A plan made before a change is marked out of date in the model tree.
+- **Targets** panel: target groups, how each was made (grid, projected, even, raster), their
+  tolerances and path pattern; hand edits are kept when a group is re-made.
+
+## Paths & Programs
+
+- **Build paths** over the selected plan: the order of the points at each stop, the moves between
+  them and the drives between stops, checked for collisions.
+- **Playback**: play, pause and step through the motion in the 3D view.
+- **Programs**: export a robot program (URScript for UR, TP for FANUC, RAPID for ABB) and the cycle
+  table (CSV) with the time of each stop.
+
+## Builder
+
+The Builder workspace makes your own equipment from boxes, cylinders and meshes (STL, OBJ, PLY,
+STEP): an **end effector** (with its TCPs), a **rail**, a **gantry**, a **mobile robot** (*Add
+mobile base*, *Add vertical stage*) or a **part** package. While the Builder is open the 3D view
+shows only the package.
+
+- *Save package...* writes a folder with the URDF, `package.yaml` and the meshes (the same format
+  as v1's package builder).
+- *Use in project* makes it the project's tool or external axis (one undo step); it is saved in
+  the project's `assets/packages` folder.
+
+## Studies
+
+The **Studies** panel runs one setup over many cases: **parts × end effectors × axis types**.
+
+1. Add parts (*Add parts...*, or *Add mandrels* for the shipped examples), tick the end effectors
+   and axis types. The panel shows how many runs that makes and about how long they take.
+2. *Run study...* asks for a folder. Runs go in parallel (*Runs at once*, set from this PC's cores
+   and free memory). Cancel stops the runs not yet started.
+3. The table sorts by any column; **double-click a run to open it** as the project. *Export CSV...*
+   writes the table.
+
+Each run places the part by a fixed rule (beside a rail, under a gantry, inside a mobile base's
+floor area) and puts targets on its upward faces. Running a study again in the same folder keeps
+the finished runs and does the rest (also after a crash).
+
+## Real cell
+
+- **Tool changer**: list extra tools and which tool may do each target group, the change time and
+  where the rack is. *Plan* then plans each tool's groups and adds every change to the cycle.
+- **Controller feedback**: export a reach-test program per stop, run it on the real controller,
+  fill in the result CSV (`docs/FEEDBACK_CSV.md`), import it and *Re-plan*: the stops are kept and
+  the refused points planned again.
+- **Station markers**: ArUco, AprilTag or ChArUco markers printed 1:1 on A4, a floor layout and
+  the marker poses, for finding the stops of a mobile robot.
+
+## Graphics
+
+View ▸ Graphics: *Performance*, *Balanced* or *Quality*, or *Settings...* for the switches behind
+them (anti-aliasing, ambient occlusion, shadows, feature edges, transparency quality, simplified
+display while the view moves). *Measure frame rate* shows how smooth the current scene is; above
+about 20 frames per second feels smooth. The settings are kept for you, not per project.
+
+## Files
+
+- A project is a **folder**: `project.json` (the cell, targets and results, readable by v1),
+  `rso2.json` (v2 settings), `assets/` (the part file and packages).
+- v1 project folders open directly.
+- A study folder holds `study.json`, `parts/` and one project per run in `runs/`.
+
+## Troubleshooting
+
+- **"Not changed: ..."** in the status bar: the change would make the project invalid; the
+  message says why and nothing was changed.
+- **A plan reaches few points**: check the tool's tilt and standoff tolerances (Targets panel),
+  the axis travel (Setup) and stay-out boxes; *Check only* shows which points fail and why.
+- **The view is slow**: choose View ▸ Graphics ▸ *Performance* or turn on *Simplified display while
+  moving*.
+- **Plans marked out of date**: something they depend on changed; run the planner again.
+- **The portable copy does not start**: unzip it into a folder you can write to (not Program
+  Files); the first start prepares the bundled Python once and takes about a minute.
