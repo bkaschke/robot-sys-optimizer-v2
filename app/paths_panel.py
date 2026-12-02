@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -449,6 +449,8 @@ class PathsPanel(QWidget):
         if i >= len(self.out.plan.samples) - 1:
             i = 0
         self._clock = self.out.times[i]
+        self._wall = QElapsedTimer()
+        self._wall.start()
         self._timer.start()
         self.play_btn.setText("Pause")
 
@@ -461,7 +463,10 @@ class PathsPanel(QWidget):
         if not times:
             self.pause()
             return
-        self._clock += self.speed.currentData() / FPS
+        # by the wall clock: a slow PC skips samples instead of playing slower than the cycle
+        wall = getattr(self, "_wall", None)
+        dt = wall.restart() / 1000 if wall is not None and wall.isValid() else 1 / FPS
+        self._clock += self.speed.currentData() * min(dt, 0.5)
         i = int(np.searchsorted(times, self._clock))
         if i >= len(times) - 1:
             self.go_to(len(times) - 1)
