@@ -1,0 +1,266 @@
+"""The 3D view (design 6.4): the document's part, robot, tool, external axis, targets and stay-out
+zones in a pyvistaqt ``QtInteractor``. Drawing code adapted from the v1 Qt prototype
+(``proto/qt_viewer/scene.py``), reading the v2 ``Document`` instead of v1's Session.
+
+Items are redrawn one at a time (``refresh(item)``); moving the part only changes actor matrices.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pinocchio as pin
+import pyvista as pv
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+from pyvistaqt import QtInteractor
+
+from app.graphics import PRESETS, GraphicsSettings
+from app.meshes import (
+    CARRIER_COLOR,
+    PART_COLOR,
+    ROBOT_COLOR,
+    STAYOUT_COLOR,
+    TARGET_COLOR,
+    TOOL_COLOR,
+    load_visual,
+    to_pv,
+)
+
+DRAWN = ("part", "robot", "tool", "axis", "targets", "stayouts")
+LOD_FACES = 150_000  # parts above this are drawn decimated while the view moves
+VIEWS = {  # name -> (direction the camera looks along, view up)
+    "top": ((0, 0, -1), (0, 1, 0)),
+    "front": ((0, 1, 0), (0, 0, 1)),
+    "right": ((-1, 0, 0), (0, 0, 1)),
+    "iso": ((-1, 1, -1), (0, 0, 1)),
+}
+
+
+class Viewport(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.plotter = QtInteractor(self)
+        lay.addWidget(self.plotter.interactor)
+        self.doc = None
+        self.actors: dict[str, list] = {k: [] for k in DRAWN}
+        self.visible: dict[str, bool] = dict.fromkeys(DRAWN, True)
+        self.graphics: GraphicsSettings = PRESETS["Balanced"]
+        self._part_full = self._part_lod = None
+        p = self.plotter
+        p.set_background("#f4f6f8", top="#c9d3df")
+        p.add_camera_orientation_widget()  # the view cube
+        self._floor = p.add_mesh(
+            pv.Plane(i_size=20, j_size=20, i_resolution=20, j_resolution=20),
+            style="wireframe",
+            color="#aab4c0",
+            opacity=0.35,
+            pickable=False,
+        )
+        iren = p.iren.interactor
+        iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
+        iren.AddObserver("EndInteractionEvent", lambda *_: self._lod(False))
+
+    # --- document -------------------------------------------------------------------------
+
+    def set_document(self, doc) -> None:
+        self.doc = doc
+        for k in DRAWN:
+            self._draw(k)
+        self.view("iso")
+
+    def refresh(self, item: str) -> None:
+        """Redraw what depends on ``item`` (a document item id)."""
+        if self.doc is None:
+            return
+        if item == "part":
+            T = self.doc.T_world_part()
+            for a in self.actors["part"] + self.actors["targets"]:
+                a.user_matrix = T
+            if self.doc.project.part is None or self._part_mesh_changed():
+                self._draw("part")
+                self._draw("targets")
+        elif item in ("robot", "tool", "axis"):
+            for k in ("robot", "tool", "axis"):
+                self._draw(k)
+        elif item in DRAWN:
+            self._draw(item)
+        self.plotter.render()
+
+    def set_visible(self, item: str, on: bool) -> None:
+        self.visible[item] = on
+        for a in self.actors.get(item, []):
+            a.SetVisibility(on)
+        self.plotter.render()
+
+    # --- drawing --------------------------------------------------------------------------
+
+    def _clear(self, key: str) -> None:
+        for a in self.actors[key]:
+            self.plotter.remove_actor(a, render=False)
+        self.actors[key] = []
+
+    def _add(self, key: str, mesh, T=None, **kw):
+        kw.setdefault("smooth_shading", True)
+        a = self.plotter.add_mesh(mesh, reset_camera=False, render=False, **kw)
+        if T is not None:
+            a.user_matrix = np.asarray(T, float)
+        a.SetVisibility(self.visible[key])
+        self.actors[key].append(a)
+        return a
+
+    def _part_mesh_changed(self) -> bool:
+        return getattr(self, "_part_src", None) != self.doc.project.part.mesh
+
+    def _draw(self, key: str) -> None:
+        self._clear(key)
+        doc = self.doc
+        if doc is None:
+            return
+        getattr(self, f"_draw_{key}")(doc)
+
+    def _draw_part(self, doc) -> None:
+        self._part_full = self._part_lod = None
+        part = doc.project.part
+        if part is None:
+            return
+        self._part_src = part.mesh
+        pd = to_pv(doc.part_mesh())
+        self._part_full = pd
+        if pd.n_cells > LOD_FACES:
+            self._part_lod = pd.decimate(1 - LOD_FACES / pd.n_cells / 4)
+        a = self._add(
+            "part",
+            pd,
+            doc.T_world_part(),
+            color=PART_COLOR,
+            smooth_shading=False,
+            pickable=True,
+            pbr=True,
+            metallic=0.1,
+            roughness=0.6,
+        )
+        self._part_actor = a
+        self._apply_edges()
+
+    def _draw_robot(self, doc) -> None:
+        r = doc.robot_model()
+        if r is None:
+            return
+        urdf = str(r.spec.folder / r.spec.urdf)
+        gm = pin.buildGeomFromUrdf(r.model, urdf, pin.GeometryType.VISUAL, None, [str(r.spec.folder)])
+        gd = pin.GeometryData(gm)
+        data = r.model.createData()
+        pin.framesForwardKinematics(r.model, data, pin.neutral(r.model))
+        T_univ_base = np.asarray(data.oMf[r.base_frame_id].homogeneous)
+        q = doc.home_q()
+        pin.forwardKinematics(r.model, data, np.asarray(q, float))
+        pin.updateGeometryPlacements(r.model, data, gm, gd)
+        T_world_univ = doc.T_world_base() @ np.linalg.inv(T_univ_base)
+        for gid, go in enumerate(gm.geometryObjects):
+            m = load_visual(getattr(go, "meshPath", ""), go.meshScale)
+            if m is not None:
+                T = T_world_univ @ np.asarray(gd.oMg[gid].homogeneous)
+                self._add("robot", to_pv(m), T, color=ROBOT_COLOR, pbr=True, metallic=0.3, roughness=0.4)
+
+    def _draw_tool(self, doc) -> None:
+        tm, r = doc.tool_model(), doc.robot_model()
+        if tm is None or r is None:
+            return
+        T_world_flange = doc.T_world_base() @ r.fk(doc.home_q())
+        T_fh = tm.T_flange_head()
+        for hl in tm.links:
+            self._add(
+                "tool",
+                to_pv(hl.mesh),
+                T_world_flange @ T_fh @ hl.T_head_link,
+                color=TOOL_COLOR,
+                pbr=True,
+                metallic=0.2,
+                roughness=0.5,
+            )
+
+    def _draw_axis(self, doc) -> None:
+        try:
+            c = doc.carrier()
+        except Exception:  # noqa: BLE001 - a broken axis setup is shown as no axis, not a crash
+            return
+        if c.kind == "static" and not c.static_bodies():
+            return
+        v = c.clip(c.values_for_base(doc.T_world_base())) if c.kind != "static" else {}
+        for b in c.moving_bodies(v) + c.static_bodies():
+            self._add("axis", to_pv(b.mesh), b.T, color=CARRIER_COLOR, opacity=0.9, pickable=False)
+
+    def _draw_targets(self, doc) -> None:
+        pts = doc.get("targets").points
+        if not pts:
+            return
+        P = np.array([p.p for p in pts], float)
+        N = np.array([p.n for p in pts], float)
+        size = 0.02
+        if doc.project.part is not None:
+            size = max(0.01, 0.012 * float(np.linalg.norm(doc.part_mesh().extents)))
+        pd = pv.PolyData(P)
+        pd["n"] = N
+        cones = pd.glyph(
+            orient="n",
+            scale=False,
+            factor=size,
+            geom=pv.Arrow(tip_length=0.35, tip_radius=0.12, shaft_radius=0.04),
+        )
+        self._add("targets", cones, doc.T_world_part(), color=TARGET_COLOR, pickable=False)
+
+    def _draw_stayouts(self, doc) -> None:
+        from core.stayout import obstacles
+
+        try:
+            obs = obstacles(doc.get("stayouts"), doc.resolve)
+        except Exception:  # noqa: BLE001
+            return
+        for o in obs:
+            self._add("stayouts", to_pv(o.mesh), o.T, color=STAYOUT_COLOR, opacity=0.25, pickable=False)
+
+    # --- view -----------------------------------------------------------------------------
+
+    def view(self, name: str) -> None:
+        p = self.plotter
+        if name != "fit":
+            d, up = VIEWS[name]
+            d = np.asarray(d, float) / np.linalg.norm(d)
+            cam = p.camera
+            fp = np.asarray(cam.focal_point, float)
+            dist = max(cam.distance, 1.0)
+            cam.position = tuple(fp - d * dist)
+            cam.up = up
+        p.reset_camera(render=False)
+        p.render()
+
+    def apply_graphics(self, gs: GraphicsSettings) -> None:
+        self.graphics = gs
+        p = self.plotter
+        p.disable_anti_aliasing()
+        if gs.aa != "none":
+            p.enable_anti_aliasing(gs.aa)
+        (p.enable_ssao if gs.ssao else p.disable_ssao)()
+        (p.enable_shadows if gs.shadows else p.disable_shadows)()
+        self._apply_edges()
+        p.render()
+
+    def _apply_edges(self) -> None:
+        a = getattr(self, "_part_actor", None)
+        if a is None or self.doc is None or self.doc.project.part is None:
+            return
+        prop = a.GetProperty()
+        large = self._part_full is not None and self._part_full.n_cells > LOD_FACES
+        prop.SetEdgeVisibility(bool(self.graphics.edges and not large))
+        prop.SetEdgeColor(0.3, 0.35, 0.42)
+
+    def _lod(self, moving: bool) -> None:
+        a = getattr(self, "_part_actor", None)
+        if a is None or self._part_lod is None or not self.graphics.lod_while_moving:
+            return
+        a.mapper.SetInputData(self._part_lod if moving else self._part_full)
+
+    def close(self) -> bool:
+        self.plotter.close()
+        return super().close()
