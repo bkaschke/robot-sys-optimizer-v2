@@ -168,6 +168,13 @@ class PlanPanel(QWidget):
         )
         self.show_base_map.toggled.connect(lambda on: self.base_map() if on else self.w.view.show_floor_map())
         sf.addWidget(window.advanced_only(self.show_base_map))
+        self.show_envelope = QCheckBox("Reach envelope at each stop")
+        self.show_envelope.setToolTip(
+            "A see-through sphere per stop: the robot's reach plus the tool. A layout aid, not a "
+            "safety assessment (the risk assessment decides the guarding)."
+        )
+        self.show_envelope.toggled.connect(lambda _: self._overlays())
+        sf.addWidget(window.advanced_only(self.show_envelope))
         lay.addWidget(sg)
         from app.frame_search import FrameSearch
 
@@ -572,6 +579,12 @@ class PlanPanel(QWidget):
             sol = sols[shown[0]]
             poses = stop_poses(doc, sol, self.point_results.get(sol.key))
             view.show_stops(poses, shown[1], self.show_markers.isChecked(), self.show_ghosts.isChecked())
+        if shown is not None and self.show_envelope.isChecked() and self.w.advanced:
+            from doc.safety import reach_spheres
+
+            view.show_envelope(reach_spheres(doc, sols[shown[0]]))
+        else:
+            view.show_envelope()
         if shown is None or not self.show_cov.isChecked() or doc.project.part is None:
             view.show_coverage(None)
             return

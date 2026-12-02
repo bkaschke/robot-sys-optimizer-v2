@@ -573,6 +573,42 @@ class Viewport(QWidget):
             return
         for o in obs:
             self._add("stayouts", to_pv(o.mesh), o.T, color=STAYOUT_COLOR, opacity=0.25, pickable=False)
+        from core.speed_zones import speed_zones
+
+        self._speed = []
+        try:
+            zones = speed_zones(doc.get("stayouts"), doc.resolve)
+        except Exception:  # noqa: BLE001
+            zones = []
+        for z in zones:
+            a = self._add(
+                "stayouts", to_pv(z.mesh()), np.eye(4), color="#f5c400", opacity=0.18, pickable=False
+            )
+            self._speed.append(a)
+
+    def speed_zone_actors(self) -> list:
+        return list(getattr(self, "_speed", []))
+
+    def envelope_actors(self) -> list:
+        return list(getattr(self, "_envelope", []))
+
+    def show_envelope(self, spheres=()) -> None:
+        """See-through reach spheres ((centre, radius) per stop); () clears."""
+        import pyvista as pv
+
+        for a in getattr(self, "_envelope", []):
+            self.plotter.remove_actor(a, render=False)
+        self._envelope = []
+        for c, r in spheres:
+            m = pv.Sphere(
+                radius=float(r), center=tuple(np.asarray(c, float)), theta_resolution=40, phi_resolution=24
+            )
+            self._envelope.append(
+                self.plotter.add_mesh(
+                    m, color="#faaa28", opacity=0.1, reset_camera=False, render=False, pickable=False
+                )
+            )
+        self.plotter.render()
 
     # --- view -----------------------------------------------------------------------------
 

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QListWidget,
     QPushButton,
     QTableWidget,
@@ -149,17 +150,35 @@ class SetupPanel(QWidget):
         self.tool_shape = window.advanced_only(ToolShape(window))
         lay.addWidget(self.tool_shape)
 
-        g = QGroupBox("Stay-out zones")
+        g = QGroupBox("Stay-out and reduced-speed zones")
         v = QVBoxLayout(g)
         self.stayouts = QListWidget()
+        self.stayouts.currentRowChanged.connect(self._zone_selected)
         v.addWidget(self.stayouts)
         row = QHBoxLayout()
         b = QPushButton("Add box")
+        b.setToolTip("A box nothing may enter (robot, tool, carrier).")
         b.clicked.connect(lambda: self._ui(self.add_stayout))
+        row.addWidget(b)
+        b = QPushButton("Add speed zone")
+        b.setToolTip("A box where the robot moves slower (never an obstacle); the cycle time counts it.")
+        b.clicked.connect(lambda: self._ui(self.add_speed_zone))
         row.addWidget(b)
         b = QPushButton("Delete")
         b.clicked.connect(lambda: self._ui(lambda: self.delete_stayout(self.stayouts.currentRow())))
         row.addWidget(b)
+        v.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Speed in the zone"))
+        self.zone_speed = QDoubleSpinBox()
+        self.zone_speed.setRange(1, 100)
+        self.zone_speed.setSuffix(" %")
+        self.zone_speed.setKeyboardTracking(False)
+        self.zone_speed.setEnabled(False)
+        self.zone_speed.valueChanged.connect(
+            lambda val: None if self._loading else self.set_speed_pct(self.stayouts.currentRow(), val)
+        )
+        row.addWidget(self.zone_speed)
         v.addLayout(row)
         lay.addWidget(g)
         lay.addStretch(1)
@@ -379,6 +398,32 @@ class SetupPanel(QWidget):
         self._push(SetItem(self.doc, "stayouts", [*cur, box], "Add stay-out box"))
         return k
 
+    def add_speed_zone(self) -> int:
+        from doc.safety import new_speed_zone
+
+        cur = list(self.doc.get("stayouts"))
+        self._push(SetItem(self.doc, "stayouts", [*cur, new_speed_zone(cur)], "Add reduced-speed zone"))
+        return len(cur)
+
+    def set_speed_pct(self, i: int, pct: float) -> bool:
+        cur = list(self.doc.get("stayouts"))
+        if not 0 <= i < len(cur) or cur[i].speed_pct is None or cur[i].speed_pct == pct:
+            return False
+        cur[i] = cur[i].model_copy(update={"speed_pct": float(pct)})
+        return self._push(SetItem(self.doc, "stayouts", cur, f"{cur[i].name}: {pct:g} % speed"))
+
+    def _zone_selected(self, i: int) -> None:
+        cur = self.doc.get("stayouts") if self.doc is not None else []
+        z = cur[i] if 0 <= i < len(cur) else None
+        on = z is not None and z.speed_pct is not None
+        self.zone_speed.setEnabled(on)
+        if on:
+            self._loading = True
+            try:
+                self.zone_speed.setValue(z.speed_pct)
+            finally:
+                self._loading = False
+
     def delete_stayout(self, i: int) -> bool:
         cur = list(self.doc.get("stayouts"))
         if not 0 <= i < len(cur):
@@ -439,7 +484,9 @@ class SetupPanel(QWidget):
             self.datum.clear()
             self.datum.addItems(self.datum_names() if ee is not None else [])
             self.stayouts.clear()
+            from doc.safety import label
+
             for p in doc.get("stayouts"):
-                self.stayouts.addItem(p.name or p.shape)
+                self.stayouts.addItem(label(p))
         finally:
             self._loading = False

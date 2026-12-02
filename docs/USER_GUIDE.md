@@ -73,6 +73,12 @@ and the weakest points (with the smallest offset at which each failed).
 the stop colours (clearance, manipulability, joint-limit margin, tolerance reach rate; red = poor,
 green = good), and *Base placement map*: the floor coloured by how many targets a robot standing
 there could reach (reachability map, no collisions), the best position marked blue.
+*Reach envelope at each stop* *(advanced)*: a see-through sphere per stop (robot reach plus the
+tool), a layout aid, not a safety assessment.
+
+*Stay-out and reduced-speed zones* (Setup panel): *Add box* makes a keep-out box (nothing may enter
+it); *Add speed zone* makes a yellow box where the robot moves at *Speed in the zone* % (it never
+blocks anything; a move ending inside takes 100 / speed % as long, and the cycle time counts it).
 
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first
