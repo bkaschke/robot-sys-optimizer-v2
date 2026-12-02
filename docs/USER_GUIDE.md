@@ -73,7 +73,9 @@ These panels are for placing and comparing by hand:
 
 - **Build paths** over the selected plan: the order of the points at each stop, the moves between
   them and the drives between stops, checked for collisions.
-- **Playback**: play, pause and step through the motion in the 3D view.
+- **Playback**: once paths are built, a bar under the 3D view plays, pauses and steps through the
+  motion (speed 0.5x to 10x of the cycle time). Robot links, the tool or the carriage turn red at a
+  sample that collides, and the bar names what touches what.
 - **Programs**: export a robot program (URScript for UR, TP for FANUC, RAPID for ABB) and the cycle
   table (CSV) with the time of each stop.
 

@@ -195,3 +195,47 @@ def test_playback_under_the_view(win):
     assert "stop" in p.sample_info.text()
     p.clear()
     assert not bar.isVisible()
+
+
+def test_collision_in_red(win):
+    import numpy as np
+
+    from app.meshes import COLLISION_COLOR
+    from app.undo import QtCommand
+    from core.schema_base import Pose, Primitive
+    from doc.commands import SetItem
+
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    win.plan.preset.setCurrentIndex(win.plan.preset.findData("quick"))
+    p = win.paths
+    assert win.plan.run(block=True) and p.build(block=True)
+    samples = p.out.plan.samples
+    i = next(k for k, s in enumerate(samples) if not s.kind and s.q is not None and k > 3)
+    s = samples[i]
+    st = next(x for x in p.out.plan.stations if x.station == s.station)
+    T = s.T_world_base if s.T_world_base is not None else st.T_world_base
+    r = win.doc.robot_model()
+    flange = (np.asarray(T) @ r.fk(np.asarray(s.q)))[:3, 3]
+    box = Primitive(
+        shape="box",
+        size=(0.3, 0.3, 0.3),
+        name="block",
+        attach="fixed",
+        pose=Pose(xyz=(float(flange[0]), float(flange[1]), float(flange[2]) - 0.15)),
+    )
+    win.undo_stack.push(QtCommand(SetItem(win.doc, "stayouts", [box], "block")))
+    assert p.out is not None  # a stay-out change keeps the paths
+    s.issue = "collision"
+    p.go_to(i)
+    red = np.array([int(COLLISION_COLOR[k : k + 2], 16) / 255 for k in (1, 3, 5)])
+    v = win.view
+    drawn = [a for _g, a in v._robot_geo[5]] + [a for a, _T in v._tool_links]
+    hot = [a for a in drawn if np.allclose(a.GetProperty().GetColor(), red, atol=0.01)]
+    assert hot, "nothing drawn red at a colliding sample"
+    assert "stayout_block" in p.sample_info.text() or "block" in p.sample_info.text()
+    j = next(k for k, x in enumerate(samples) if not x.issue and not x.kind and k != i)
+    p.go_to(j)
+    assert not any(np.allclose(a.GetProperty().GetColor(), red, atol=0.01) for a in drawn)
+    p.go_to(i)
+    p.clear()
+    assert not any(np.allclose(a.GetProperty().GetColor(), red, atol=0.01) for a in drawn)

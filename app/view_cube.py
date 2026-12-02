@@ -14,7 +14,7 @@ import numpy as np
 import pyvista as pv
 import vtk
 
-SIZE_PX = 120  # the cube's square in the corner
+SIZE_PX = 140  # the cube's square in the corner
 MARGIN_PX = 8
 EDGE = 0.18  # of the half size: the band along edges / corners that picks them
 FACE_COLOR = "#dfe3e8"

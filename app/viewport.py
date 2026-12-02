@@ -16,6 +16,7 @@ from pyvistaqt import QtInteractor
 from app.graphics import PRESETS, GraphicsSettings
 from app.meshes import (
     CARRIER_COLOR,
+    COLLISION_COLOR,
     PART_COLOR,
     ROBOT_COLOR,
     SELECT_COLOR,
@@ -438,6 +439,22 @@ class Viewport(QWidget):
                 links.append((gid, a))
         self._robot_geo = (r, gm, gd, data, T_univ_base, links)
         self._pose_robot()
+
+    def set_collision(self, joints=None, tool: bool = False, carrier: bool = False) -> None:
+        """Draw in red the robot links moved by ``joints`` (pinocchio joint ids), the tool and / or
+        the carriage; no arguments: their own colours again."""
+        joints = set(joints or ())
+        geo = getattr(self, "_robot_geo", None)
+        if geo is not None:
+            gm, links = geo[1], geo[5]
+            for gid, a in links:
+                hot = gm.geometryObjects[gid].parentJoint in joints
+                a.GetProperty().SetColor(pv.Color(COLLISION_COLOR if hot else ROBOT_COLOR).float_rgb)
+        for a, _T in getattr(self, "_tool_links", []):
+            a.GetProperty().SetColor(pv.Color(COLLISION_COLOR if tool else TOOL_COLOR).float_rgb)
+        for a in self.actors["axis"]:
+            a.GetProperty().SetColor(pv.Color(COLLISION_COLOR if carrier else CARRIER_COLOR).float_rgb)
+        self.plotter.render()
 
     def _draw_tool(self, doc) -> None:
         self._tool_links = []
