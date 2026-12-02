@@ -20,6 +20,7 @@ from pathlib import Path
 
 from core import schema
 from doc.document import Document
+from doc.extras import EXTRAS
 
 SIDECAR = "rso2.json"
 FORMAT, VERSION = "rso2", 1
@@ -93,7 +94,7 @@ def save_project(doc: Document, folder: Path | None = None) -> Path:
         "studies": doc.study_inputs,
         "features": {k: v.model_dump(mode="json") for k, v in doc.get("features").items()},
         "system": doc.get("system").model_dump(mode="json"),
-        "extras": {k: doc.get(k).model_dump(mode="json") for k in ("changer", "feedback", "markers")},
+        "extras": {k: doc.get(k).model_dump(mode="json") for k in EXTRAS},
     }
     _write_atomic(dest / SIDECAR, json.dumps(meta, indent=2) + "\n")
     doc.folder = dest

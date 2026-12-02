@@ -87,11 +87,12 @@ def _assign(doc, tools: list[str], req: PlanRequest, say, cancelled) -> dict[str
 
 def _trip_s(doc, a, b) -> float:
     """Carrier time from stop ``a`` to the rack and on to stop ``b`` (0 for a static base)."""
-    from core.cycle_time import CycleSettings, trapezoid
+    from core.cycle_time import trapezoid
+    from doc.cycle import cycle_settings
 
     if doc.get("axis").mode != "movable":
         return 0.0
-    cs = CycleSettings()
+    cs = cycle_settings(doc)
     rack = np.array(doc.get("changer").rack_xyz[:2], float)
     d1 = float(np.linalg.norm(np.array(a.xyz[:2]) - rack))
     d2 = float(np.linalg.norm(rack - np.array(b.xyz[:2])))

@@ -133,10 +133,11 @@ def _slow(doc, plan):
 
 
 def cycle_of(doc, plan, times: list | None = None) -> dict:
-    from core.cycle_time import CycleSettings, path_time
+    from core.cycle_time import path_time
+    from doc.cycle import cycle_settings
 
     vlim = doc.robot_model().model.velocityLimit
-    return path_time(plan, CycleSettings(), vlim, _slow(doc, plan), times)
+    return path_time(plan, cycle_settings(doc), vlim, _slow(doc, plan), times)
 
 
 def _score(plan, cycle: dict) -> tuple:
