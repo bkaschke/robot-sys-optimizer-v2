@@ -45,7 +45,7 @@ FIELDS = {
     "optimizer": "optimizer",
 }
 ITEMS: tuple[str, ...] = tuple(FIELDS)
-STUDY_INPUTS: tuple[str, ...] = ITEMS  # a study depends on every item (finer dependencies later)
+STUDY_INPUTS: tuple[str, ...] = (*ITEMS, "system")  # a study depends on every item (finer dependencies later)
 
 
 def _dump(value) -> object:
@@ -74,6 +74,7 @@ class Document:
         folder: Path | None = None,
         study_inputs: dict[str, dict[str, str]] | None = None,
         features: dict | None = None,
+        system=None,
     ):
         self.project = project
         self.folder = Path(folder) if folder is not None else None
@@ -81,6 +82,7 @@ class Document:
         self._features: dict = {}
         if features:
             self._features = self._check_features(features)
+        self._system = None if system is None else self._check_system(system)
         self.revision = 0
         self.listeners: list[Callable[[str], None]] = []
         self._cache: dict[str, tuple[str, object]] = {}
@@ -90,6 +92,10 @@ class Document:
     def get(self, item: str):
         if item == "features":
             return dict(self._features)
+        if item == "system":
+            from doc.system import infer_settings
+
+            return self._system if self._system is not None else infer_settings(self.project.base)
         return getattr(self.project, FIELDS[item])
 
     def set(self, item: str, value) -> None:
@@ -98,6 +104,8 @@ class Document:
         target groups' generators, ``doc.targets``) is kept beside the project, not in it."""
         if item == "features":
             self._features = self._check_features(value)
+        elif item == "system":
+            self._system = self._check_system(value)
         else:
             data = self.project.model_dump(mode="json")
             data[FIELDS[item]] = _dump(value)
@@ -112,6 +120,14 @@ class Document:
 
         return {str(k): GroupFeature.model_validate(v) for k, v in dict(value).items()}
 
+    @staticmethod
+    def _check_system(value):
+        from doc.system import SystemSettings
+
+        return SystemSettings.model_validate(
+            value if not hasattr(value, "model_dump") else value.model_dump()
+        )
+
     @property
     def frozen_groups(self) -> list[str]:
         """Target groups without a generator: their points are kept as they are (v1, CSV)."""
@@ -121,6 +137,8 @@ class Document:
         value = self.get(item)
         if item == "features":
             value = {k: v.model_dump(mode="json") for k, v in value.items()}
+        elif item == "system":
+            value = value.model_dump(mode="json")
         else:
             value = _dump(value)
         text = json.dumps(value, sort_keys=True, separators=(",", ":"))

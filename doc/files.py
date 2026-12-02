@@ -45,10 +45,11 @@ def open_project(folder: Path) -> Document:
         except ValueError as e:
             raise ProjectError(f"{folder.name}/{SIDECAR} cannot be read: {e}") from e
         studies, features = meta.get("studies", {}), meta.get("features", {})
+        system = meta.get("system")
     else:  # v1 project
-        studies, features = {}, {}
+        studies, features, system = {}, {}, None
     try:
-        doc = Document(project, folder, studies, features)
+        doc = Document(project, folder, studies, features, system)
     except ValueError as e:
         raise ProjectError(f"{folder.name}/{SIDECAR}: bad target group settings: {e}") from e
     if project.part is not None:
@@ -90,6 +91,7 @@ def save_project(doc: Document, folder: Path | None = None) -> Path:
         "version": VERSION,
         "studies": doc.study_inputs,
         "features": {k: v.model_dump(mode="json") for k, v in doc.get("features").items()},
+        "system": doc.get("system").model_dump(mode="json"),
     }
     _write_atomic(dest / SIDECAR, json.dumps(meta, indent=2) + "\n")
     doc.folder = dest
