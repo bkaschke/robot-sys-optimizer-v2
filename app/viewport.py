@@ -444,6 +444,10 @@ class Viewport(QWidget):
         """Draw in red the robot links moved by ``joints`` (pinocchio joint ids), the tool and / or
         the carriage; no arguments: their own colours again."""
         joints = set(joints or ())
+        on = bool(joints or tool or carrier)
+        if not on and not getattr(self, "_collision_on", False):
+            return  # nothing red: no recolour, no extra redraw (playback frames)
+        self._collision_on = on
         geo = getattr(self, "_robot_geo", None)
         if geo is not None:
             gm, links = geo[1], geo[5]

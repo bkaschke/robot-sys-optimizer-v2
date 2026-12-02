@@ -239,3 +239,19 @@ def test_collision_in_red(win):
     p.go_to(i)
     p.clear()
     assert not any(np.allclose(a.GetProperty().GetColor(), red, atol=0.01) for a in drawn)
+
+
+def test_clean_samples_render_once(win, monkeypatch):
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    win.plan.preset.setCurrentIndex(win.plan.preset.findData("quick"))
+    p = win.paths
+    assert win.plan.run(block=True) and p.build(block=True)
+    clean = [k for k, s in enumerate(p.out.plan.samples) if not s.issue]
+    p.go_to(clean[0])
+    n = [0]
+    real = win.view.plotter.render
+    monkeypatch.setattr(
+        win.view.plotter, "render", lambda *a, **k: (n.__setitem__(0, n[0] + 1), real(*a, **k))
+    )
+    p.go_to(clean[1])
+    assert n[0] == 1  # one redraw per playback frame when nothing collides
