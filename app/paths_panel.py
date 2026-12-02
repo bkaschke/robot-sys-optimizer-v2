@@ -66,6 +66,7 @@ class PathsPanel(QWidget):
         self.motion.setToolTip("Collision check of the arm sweeping between samples (slower).")
         for c in (self.home, self.drive, self.motion):
             f.addRow(c)
+        f.addRow(self._advanced_box(window))
         row = QHBoxLayout()
         self.build_btn = QPushButton("Build paths")
         self.build_btn.setToolTip("Paths of the plan chosen in the Plan panel.")
@@ -143,12 +144,73 @@ class PathsPanel(QWidget):
             wdg.setEnabled(on)
         self.playbar.setVisible(on)
 
+    def _advanced_box(self, window):
+        g = QGroupBox("Advanced")
+        f = QFormLayout(g)
+        self.adv_spin = QCheckBox("Free tool spin where the group allows it")
+        self.adv_spin.setChecked(True)
+        self.adv_spin.setToolTip("Turn the tool about its axis along a run to keep the joints in range.")
+        self.adv_smooth = QCheckBox("Smooth the joint path")
+        self.adv_smooth.setChecked(True)
+        f.addRow(self.adv_spin)
+        f.addRow(self.adv_smooth)
+        self.adv_order = QComboBox()
+        self.adv_order.addItem("Pattern order", "pattern")
+        self.adv_order.addItem("Shortest tour (GTSP)", "gtsp")
+        self.adv_order.setToolTip(
+            "Order of the groups at a stop: as the patterns give, or the shortest tour."
+        )
+        f.addRow("Point order", self.adv_order)
+        self.adv_between = QComboBox()
+        self.adv_between.addItem("Direct (planned joint move)", "direct")
+        self.adv_between.addItem("Via home", "home")
+        f.addRow("Between groups", self.adv_between)
+        self.adv_timing = QComboBox()
+        self.adv_timing.addItem("Time-optimal (TOPP)", "topp")
+        self.adv_timing.addItem("Trapezoid profile", "trapezoid")
+        self.adv_timing.setToolTip("How the cycle time is computed along each run.")
+        f.addRow("Timing", self.adv_timing)
+        self.adv_jump = QDoubleSpinBox()
+        self.adv_jump.setRange(1, 180)
+        self.adv_jump.setValue(20)
+        self.adv_jump.setSuffix(" °")
+        self.adv_jump.setToolTip("Largest joint change between samples before a run is split.")
+        f.addRow("Joint jump limit", self.adv_jump)
+        self.adv_lift = QDoubleSpinBox()
+        self.adv_lift.setRange(0, 500)
+        self.adv_lift.setValue(30)
+        self.adv_lift.setSuffix(" mm")
+        f.addRow("Lift between runs", self.adv_lift)
+        self.adv_coordinated = QCheckBox("Coordinated motion (rail / gantry moves while working)")
+        self.adv_coordinated.setToolTip(
+            "Instead of stop-and-go: one pass per face with the carrier following the tool and the arm "
+            "doing the rest. Rails and gantries only."
+        )
+        f.addRow(self.adv_coordinated)
+        self.adv = window.advanced_only(g)
+        return g
+
     def settings(self) -> PathSettings:
-        return PathSettings(
+        s = PathSettings(
             step_mm=self.step.value(),
             home=self.home.isChecked(),
             drive=self.drive.isChecked(),
             motion_check=self.motion.isChecked(),
+        )
+        if not self.w.advanced:
+            return s
+        import dataclasses
+
+        return dataclasses.replace(
+            s,
+            spin_opt=self.adv_spin.isChecked(),
+            smooth=self.adv_smooth.isChecked(),
+            order=self.adv_order.currentData(),
+            between=self.adv_between.currentData(),
+            timing=self.adv_timing.currentData(),
+            jump_deg=self.adv_jump.value(),
+            lift_mm=self.adv_lift.value(),
+            coordinated=self.adv_coordinated.isChecked(),
         )
 
     def selected_plan(self):

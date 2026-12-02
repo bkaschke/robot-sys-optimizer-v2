@@ -52,6 +52,11 @@ or free), how far the tool may tilt from the normal, the standoff and the allowe
 length*; the shape stays, picking and brushes work on the finer mesh. Saved as
 assets/parts/<name>_refined_<N>mm.stl; the selections and points are kept (undo restores the old part).
 
+*Paths ▸ Advanced* (*advanced*): free tool spin, joint-path smoothing, point order (pattern or the
+shortest tour), moves between groups (direct or via home), timing (time-optimal or trapezoid), the
+joint jump limit, the lift between runs, and *Coordinated motion*: on a rail or gantry the carrier
+follows the tool while the arm works (one pass per face) instead of stop-and-go.
+
 *Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
 targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
 ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and
