@@ -59,11 +59,20 @@ def primitive_mesh(p: Primitive, resolve: Resolver | None = None) -> trimesh.Tri
             raise FileNotFoundError(f"carrier mesh not found: {p.mesh}")
         return _load_mesh(str(path), path.stat().st_mtime, p.units).copy()
     if p.shape == "box":
-        m = trimesh.creation.box(extents=p.size)
-        m.apply_translation((0, 0, p.size[2] / 2))
+        return _primitive("box", tuple(float(x) for x in p.size)).copy()
+    return _primitive("cylinder", (float(p.radius), float(p.height))).copy()
+
+
+@functools.lru_cache(maxsize=64)
+def _primitive(shape: str, dims: tuple) -> trimesh.Trimesh:
+    """A box (dims = extents) or cylinder (radius, height), bottom on z = 0; made once per size
+    (playback asks for the carrier's bodies every frame). Callers get copies."""
+    if shape == "box":
+        m = trimesh.creation.box(extents=dims)
+        m.apply_translation((0, 0, dims[2] / 2))
     else:
-        m = trimesh.creation.cylinder(radius=p.radius, height=p.height, sections=32)
-        m.apply_translation((0, 0, p.height / 2))
+        m = trimesh.creation.cylinder(radius=dims[0], height=dims[1], sections=32)
+        m.apply_translation((0, 0, dims[1] / 2))
     return m
 
 

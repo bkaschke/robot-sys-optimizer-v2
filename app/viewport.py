@@ -431,9 +431,34 @@ class Viewport(QWidget):
         if q is not None or T_world_base is None:
             self.q = None if q is None else np.asarray(q, float)
         self.axis_v = None if carrier is None else dict(carrier)
-        self._draw("axis")
+        self._pose_axis()
         self._pose_robot()
         self.plotter.render()
+
+    def _pose_axis(self) -> None:
+        """Move the drawn carrier bodies to the current axis values (playback, jog): the actors
+        are kept and only their matrices change; rebuilt only when the bodies differ."""
+        doc = self.doc
+        bodies = None if doc is None else self._axis_bodies(doc)
+        acts = self.actors["axis"]
+        key = None if bodies is None else [(b.name, len(b.mesh.vertices)) for b in bodies]
+        if not bodies or key != getattr(self, "_axis_key", None) or len(acts) != len(bodies):
+            self._draw("axis")
+            return
+        for a, b in zip(acts, bodies, strict=True):
+            a.user_matrix = np.asarray(b.T, float)
+
+    def _axis_bodies(self, doc):
+        """The carrier's bodies (world poses) for the current axis values; None: no axis."""
+        try:
+            c = doc.carrier()
+        except Exception:  # noqa: BLE001 - a broken axis setup is shown as no axis, not a crash
+            return None
+        if c.kind == "static":  # a pedestal / riser: carriage bodies under the fixed robot base
+            T = c.T_world_carriage({})
+            return c._bodies("carriage", T) + c._bodies("lift", T)
+        v = c.clip(self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
+        return c.moving_bodies(v) + c.static_bodies()
 
     def set_axis(self, values: dict | None) -> None:
         self.base_T = None  # jogging the axis ends a played path pose
@@ -515,15 +540,8 @@ class Viewport(QWidget):
         self._pose_robot()
 
     def _draw_axis(self, doc) -> None:
-        try:
-            c = doc.carrier()
-        except Exception:  # noqa: BLE001 - a broken axis setup is shown as no axis, not a crash
-            return
-        if c.kind == "static":  # a pedestal / riser: carriage bodies under the fixed robot base
-            bodies = c._bodies("carriage", c.T_world_carriage({})) + c._bodies("lift", c.T_world_carriage({}))
-        else:
-            v = c.clip(self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
-            bodies = c.moving_bodies(v) + c.static_bodies()
+        bodies = self._axis_bodies(doc) or []
+        self._axis_key = [(b.name, len(b.mesh.vertices)) for b in bodies]
         for b in bodies:
             self._add("axis", to_pv(b.mesh), b.T, color=CARRIER_COLOR, opacity=0.9, pickable=False)
 

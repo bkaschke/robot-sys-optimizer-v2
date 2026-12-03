@@ -34,6 +34,19 @@ from doc.programs import FORMAT_LABELS, KINDS, cycle_csv, cycle_table, export_pr
 FPS = 30
 
 
+def _playback_checker(doc, out, progress):
+    """The exact collision checker playback tints collisions with, made in the build job (phase
+    17: made on the first collision sample it paused playback for seconds); None if no sample
+    collides (made later if one is ever shown)."""
+    if not any(s.issue == "collision" for s in out.plan.samples):
+        return None
+    from doc.plan import build_checker, sites
+
+    progress("preparing playback", 1.0)
+    r = doc.robot_model()
+    return None if r is None else build_checker(doc, r, sites(doc))
+
+
 class PathsPanel(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -248,7 +261,8 @@ class PathsPanel(QWidget):
         self._pending = (part, targets_key(doc))
 
         def job(progress, cancelled):
-            return build_paths(part, sol, res, settings, lambda f: progress("building paths", f), cancelled)
+            out = build_paths(part, sol, res, settings, lambda f: progress("building paths", f), cancelled)
+            return out, _playback_checker(part, out, progress)
 
         self.pause()
         self.w.busy("Building paths...", 0.0, paint=True)
@@ -299,14 +313,15 @@ class PathsPanel(QWidget):
         groups = sorted({by_id[int(i)] for i in sol.assignment if int(i) in by_id})
         return with_tool(self.doc, tool, groups)
 
-    def _finished(self, out) -> None:
+    def _finished(self, result) -> None:
+        out, chk = result
         self._done()
         part, tkey = getattr(self, "_pending", (self.doc, None))
         if self.doc is None or tkey != targets_key(self.doc):
             self.status.setText("The targets changed while building: build again.")
             return
         self.out, self.out_doc, self._tkey = out, part, tkey
-        self._chk = None  # a new cell: the checker is made again when needed
+        self._chk = chk  # made in the build job when playback will show a collision
         self.bar.setValue(1000)
         counts = {k: v for k, v in out.plan.counts().items() if v}
         issues = ", ".join(f"{v} {k}" for k, v in counts.items()) or "no issues"
