@@ -81,10 +81,8 @@ class MainWindow(QMainWindow):
         self.tree = ModelTree()
         self.props = PropertiesPanel(self.undo_stack)
         self.tree.item_selected.connect(self.props.show_item)
-        self.tree.visibility_changed.connect(self.view.set_visible)
+        self.tree.visibility_changed.connect(self._tree_visibility)
         from app.collision_menu import collision_actions
-
-        self.tree.extra_actions = lambda item_id: collision_actions(self, item_id)
 
         center = QWidget()
         lay = QVBoxLayout(center)
@@ -102,9 +100,16 @@ class MainWindow(QMainWindow):
         self.real = RealCellPanel(self)
         self.builder = BuilderPanel(self)
         self.study = StudyPanel(self)
+        from app.results_panel import ResultsPanel
+
+        self.results = ResultsPanel(self)
         lay.addWidget(self.paths.playbar)  # path playback under the view
         self.tree.item_selected.connect(self._tree_selected)
         self.tree.properties_requested.connect(self.show_properties)
+        self.tree.overlays = self.plan.overlay_rows
+        self.tree.extra_actions = lambda item_id: (
+            collision_actions(self, item_id) + self.plan.tree_actions(item_id)
+        )
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
@@ -117,6 +122,7 @@ class MainWindow(QMainWindow):
             ("Real cell", self.real, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Builder", self.builder, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Studies", self.study, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Results", self.results, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -132,6 +138,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
         self.tabifyDockWidget(self.docks["Plan"], self.docks["Quote"])
         self.tabifyDockWidget(self.docks["Quote"], self.docks["Paths"])
+        self.tabifyDockWidget(self.docks["Paths"], self.docks["Results"])
         self.tabifyDockWidget(self.docks["Paths"], self.docks["Real cell"])
         self.tabifyDockWidget(self.docks["Real cell"], self.docks["Builder"])
         self.tabifyDockWidget(self.docks["Builder"], self.docks["Studies"])
@@ -220,6 +227,9 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        self.legend_action = self._act(v, "Colour &key", lambda on: self.view.legend.setVisible(on))
+        self.legend_action.setCheckable(True)
+        self.legend_action.setChecked(True)
         self.dark_action = self._act(v, "&Dark mode", self.set_dark, "Ctrl+Shift+D")
         self.dark_action.setCheckable(True)
         self.advanced_action = self._act(v, "&Advanced mode", self.set_advanced, "Ctrl+Shift+A")
@@ -329,6 +339,9 @@ class MainWindow(QMainWindow):
                 continue
             alive.append(wdg)
         self._adv_widgets = alive
+        if getattr(self, "tree", None) is not None:
+            self.tree.rebuild()  # the Advanced overlays of a plan
+            self.update_legend()  # unreached by reason
         if save:
             from app.graphics import store
 
@@ -423,6 +436,9 @@ class MainWindow(QMainWindow):
         self.tree.set_document(doc)
         self.props.set_document(doc)
         self.view.set_document(doc)
+        self.paths.document_changed()
+        self.results.refresh()
+        self.update_legend()
         self.tools.document_changed()
         self.set_tool_mode("Orbit")
         self.targets.refresh()
@@ -452,11 +468,19 @@ class MainWindow(QMainWindow):
         self.plan.follow(item)
         self.quote.refresh()
         if item in ("results", "targets"):
+            self.results.refresh()
             self.paths.document_changed(item)
         if item in ("changer", "feedback", "markers", "targets", "tool", "robot"):
             self.real.refresh()
         self.tree.rebuild()
         self.props.reload()
+        self.update_legend()
+
+    def update_legend(self) -> None:
+        """The colour key follows what the view shows (review round 2026-12-02)."""
+        from app import legend
+
+        self.view.legend.set(legend.entries(self))
 
     def save(self) -> bool:
         if self.doc is None:
@@ -559,8 +583,16 @@ class MainWindow(QMainWindow):
     def delete_points(self, p, radius, n, stroke) -> None:
         self.targets.delete_points(p, radius, n, stroke)
 
+    def _tree_visibility(self, item_id: str, on: bool) -> None:
+        if item_id.startswith("overlay/"):  # a plan's show-on-part overlay
+            self.plan.set_overlay(item_id, on)
+        else:
+            self.view.set_visible(item_id, on)
+
     def _tree_selected(self, item_id: str) -> None:
-        if item_id.startswith("targets/"):
+        if item_id.startswith("study/"):
+            self.plan.select_key(item_id.split("/", 1)[1])
+        elif item_id.startswith("targets/"):
             self.targets.select_group(item_id.split("/", 1)[1])
             self.docks["Targets"].raise_()
 

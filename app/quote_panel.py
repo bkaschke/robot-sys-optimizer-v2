@@ -8,6 +8,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -50,6 +51,11 @@ class QuotePanel(QWidget):
             "surfaces": self._surface_controls(),
             "equipment": self._equipment_controls(),
             "run": self._button("Run quick plan", lambda: self.run(), "Find where the robot should stand."),
+            "paths": self._button(
+                "Build paths",
+                lambda: self.build_paths(),
+                "Optional: the robot paths with default settings, for a simulated cycle time.",
+            ),
             "report": self._button(
                 "Export PDF...", lambda: self.export(), "Write the report (HTML and PDF)."
             ),
@@ -63,6 +69,11 @@ class QuotePanel(QWidget):
             grid.addWidget(actions[step], 2 * r, 1)
             grid.addWidget(note, 2 * r + 1, 0, 1, 2)
             self.rows[step] = (title, note)
+        self.metrics = QLabel()
+        self.metrics.setWordWrap(True)
+        self.metrics.setTextFormat(Qt.TextFormat.RichText)
+        self.metrics.setVisible(False)
+        lay.addWidget(self.metrics)
         lay.addStretch(1)
 
     # --- controls ---------------------------------------------------------------------------------
@@ -139,7 +150,51 @@ class QuotePanel(QWidget):
         doc = self.w.doc
         if doc is None:
             return {s: StepState(s, False, "Open a part or an example.") for s in LABELS}
-        return {s.step: s for s in steps(doc, self.reported)}
+        return {s.step: s for s in steps(doc, self.reported, self._paths_out() is not None)}
+
+    def _paths_out(self):
+        """The built paths of the quoted plan (the best, first one), or None."""
+        doc = self.w.doc
+        sols = doc.get("results") if doc is not None else []
+        pp = getattr(self.w, "paths", None)
+        out = getattr(pp, "out", None)
+        return out if sols and out is not None and out.key == sols[0].key else None
+
+    def _metrics(self) -> None:
+        """The quote's numbers once there is a plan (review round 2026-12-02)."""
+        doc = self.w.doc
+        sols = doc.get("results") if doc is not None else []
+        if not sols:
+            self.metrics.setVisible(False)
+            return
+        from doc.results import summary
+
+        sol = sols[0]
+        out = self._paths_out()
+        if out is not None:
+            cyc, src = out.cycle, "simulated"
+        else:
+            cyc, src = ({"total": sol.cycle_s} if sol.cycle_s else None), "estimated"
+        s = summary(doc, sol, self.w.plan.point_results.get(sol.key), cyc, src)
+        robot, tool = doc.get("robot"), doc.get("tool")
+        rows = [
+            ("Stops", f"{s.stops}"),
+            ("Points reached", f"{s.reached} / {s.points} ({s.reach_pct:.1f} %)"),
+            (
+                f"Cycle time ({src})" if s.cycle else "Cycle time",
+                f"{s.cycle['total'] / 60:.1f} min" if s.cycle else "build the paths to simulate it",
+            ),
+            ("Arm configuration changes", f"{s.config_changes}"),
+            ("Robot", robot.name if robot is not None else "-"),
+            ("Tool", tool.name if tool is not None else "-"),
+            ("Carried on", SYSTEM_LABELS.get(doc.get("system").kind, doc.get("system").kind)),
+        ]
+        self.metrics.setText(
+            f"<b>Quote: {sol.label}</b><table cellspacing=3>"
+            + "".join(f"<tr><td>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows)
+            + "</table>"
+        )
+        self.metrics.setVisible(True)
 
     def refresh(self) -> None:
         doc = self.w.doc
@@ -153,6 +208,7 @@ class QuotePanel(QWidget):
             title.setText(f"{'✓' if st.done else '○'}  {LABELS[step]}")
             note.setText(st.missing)
             note.setVisible(bool(st.missing))
+        self._metrics()
         walk = getattr(self.w, "walk", None)
         if walk is not None:
             walk.update()
@@ -171,7 +227,7 @@ class QuotePanel(QWidget):
         for step in LABELS:
             if step == upto:
                 return False
-            if not states[step].done:
+            if not states[step].done and not states[step].optional:
                 self.w.say(f"Step {LABELS[step]} first: {states[step].missing}")
                 return True
         return False
@@ -212,6 +268,16 @@ class QuotePanel(QWidget):
         p.preset.setCurrentIndex(p.preset.findData("quick"))
         return p.run(block=block)
 
+    def build_paths(self, block: bool = False) -> bool:
+        """Step 5: the best plan's paths with default settings (PathSettings())."""
+        if self._blocked("paths"):
+            return False
+        from doc.paths import PathSettings
+
+        sols = self.w.doc.get("results")
+        self.w.plan.select_key(sols[0].key)
+        return self.w.paths.build(block=block, settings=PathSettings())
+
     def _screenshot(self) -> bytes | None:
         try:
             with tempfile.TemporaryDirectory() as d:
@@ -242,7 +308,15 @@ class QuotePanel(QWidget):
         shot = self._screenshot()
         self.w.busy("Writing the report (HTML and PDF)...", paint=True)
         try:
-            html, pdf, msg = export_report(doc, sol, self.w.plan.point_results.get(sol.key), out_dir, shot)
+            out = self._paths_out()
+            html, pdf, msg = export_report(
+                doc,
+                sol,
+                self.w.plan.point_results.get(sol.key),
+                out_dir,
+                shot,
+                cycle=out.cycle if out is not None else None,
+            )
         finally:
             self.w.idle()
         self.reported = True

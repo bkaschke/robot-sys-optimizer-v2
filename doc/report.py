@@ -11,7 +11,8 @@ from core import export as ex
 from core.report import ReportInput, build_report, html_to_pdf, md_html
 
 
-def report_input(doc, sol, results: dict | None, images=()) -> ReportInput:
+def report_input(doc, sol, results: dict | None, images=(), cycle: dict | None = None) -> ReportInput:
+    """``cycle``: the cycle time of the built paths (simulated); None: the planner's estimate."""
     from core.robot import Robot
 
     robot = Robot(doc.robot_model().spec)
@@ -34,7 +35,7 @@ def report_input(doc, sol, results: dict | None, images=()) -> ReportInput:
                 f"{len(sol.assignment)} of {len(doc.get('targets').points)} points reached"
                 + (f", {unreached} unreached" if unreached else "")
                 + f"; cost {sol.cost:.3f}."
-                + (f" Estimated cycle time {sol.cycle_s / 60:.1f} min." if sol.cycle_s else "")
+                + _cycle_text(sol, cycle)
             ),
         )
     ]
@@ -61,7 +62,17 @@ def report_input(doc, sol, results: dict | None, images=()) -> ReportInput:
     )
 
 
-def export_report(doc, sol, results: dict | None, out_dir: Path, png: bytes | None = None, pdf: bool = True):
+def _cycle_text(sol, cycle: dict | None) -> str:
+    if cycle and cycle.get("total"):
+        return f" Cycle time {cycle['total'] / 60:.1f} min (simulated from the robot paths)."
+    if sol.cycle_s:
+        return f" Estimated cycle time {sol.cycle_s / 60:.1f} min (estimate: build the paths to simulate it)."
+    return " Cycle time: build the paths to simulate it."
+
+
+def export_report(
+    doc, sol, results: dict | None, out_dir: Path, png: bytes | None = None, pdf: bool = True, cycle=None
+):
     """Write ``report.html`` (and ``report.pdf``) to ``out_dir``. Returns (html, pdf or None, message)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -71,7 +82,7 @@ def export_report(doc, sol, results: dict | None, out_dir: Path, png: bytes | No
             ("3D view at export time", "data:image/png;base64," + base64.b64encode(png).decode("ascii"))
         )
     html = out_dir / "report.html"
-    html.write_text(build_report(report_input(doc, sol, results, images)), encoding="utf-8")
+    html.write_text(build_report(report_input(doc, sol, results, images, cycle)), encoding="utf-8")
     if not pdf:
         return html, None, f"Report written: {html}"
     path = out_dir / "report.pdf"

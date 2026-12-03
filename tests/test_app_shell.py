@@ -40,14 +40,15 @@ def _study_items(win):
     top = next(
         tree.topLevelItem(i)
         for i in range(tree.topLevelItemCount())
-        if tree.topLevelItem(i).text(0).startswith("Studies")
+        if tree.topLevelItem(i).text(0).startswith("Plans")
     )
-    return [top.child(i) for i in range(top.childCount())]
+    kids = [top.child(i) for i in range(top.childCount())]
+    return [c for c in kids if str(c.data(0, 256)).startswith("study/")]  # not the overlays row
 
 
 def test_tree_items(win):
     texts = _texts(win.tree)
-    for want in ("Part", "Targets", "Robot", "Studies"):
+    for want in ("Part", "Targets", "Robot", "Plans"):
         assert any(t.startswith(want) for t in texts), (want, texts)
 
 

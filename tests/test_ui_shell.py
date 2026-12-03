@@ -75,18 +75,19 @@ def test_dark_mode(win, qtbot):
     from app.main_window import MainWindow
 
     a = win.dark_action
-    assert a.isCheckable() and not a.isChecked()
-    a.trigger()
+    assert a.isCheckable() and a.isChecked()  # dark by default (review round 2026-12-02)
     qtbot.waitUntil(lambda: win.palette().color(QPalette.ColorRole.Window).lightness() < 80, timeout=2000)
-    bg = win.view.plotter.renderer.GetBackground()
-    assert max(bg) < 0.3
-    w2 = MainWindow()  # saved: a new window starts dark
-    qtbot.addWidget(w2)
-    assert w2.dark_action.isChecked()
-    w2.close()
+    assert max(win.view.plotter.renderer.GetBackground()) < 0.3
     a.trigger()
     qtbot.waitUntil(lambda: win.palette().color(QPalette.ColorRole.Window).lightness() > 180, timeout=2000)
     assert min(win.view.plotter.renderer.GetBackground()) > 0.7
+    w2 = MainWindow()  # saved: a new window starts light
+    qtbot.addWidget(w2)
+    assert not w2.dark_action.isChecked()
+    w2.close()
+    a.trigger()
+    qtbot.waitUntil(lambda: win.palette().color(QPalette.ColorRole.Window).lightness() < 80, timeout=2000)
+    assert max(win.view.plotter.renderer.GetBackground()) < 0.3
 
 
 def _display(cube, p):
@@ -193,8 +194,8 @@ def test_playback_under_the_view(win):
     assert bar.mapTo(win, bar.rect().topLeft()).y() >= vy  # below the view
     p.slider.setValue(5)
     assert "stop" in p.sample_info.text()
-    p.clear()
-    assert not bar.isVisible()
+    p.clear()  # review round 2026-12-02: the bar stays while there is a plan, to build its paths
+    assert bar.isVisible() and not p.play_btn.isEnabled() and p.bar_build.isVisibleTo(bar)
 
 
 def test_collision_in_red(win):

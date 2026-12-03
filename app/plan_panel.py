@@ -6,7 +6,7 @@ coloured (neighbouring stations never alike).
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -81,6 +81,14 @@ def changer_job(doc, req, progress, cancelled):
     return out
 
 
+OVERLAYS = {  # model tree row -> the check box holding its state
+    "overlay/cov": "show_cov",
+    "overlay/markers": "show_markers",
+    "overlay/ghosts": "show_ghosts",
+    "overlay/envelope": "show_envelope",
+    "overlay/base_map": "show_base_map",
+}
+ADVANCED_OVERLAYS = ("overlay/envelope", "overlay/base_map")
 TOOL_METHODS = {
     "tool_keep": "Tool design: tool only (keep the plan's stops)",
     "tool_joint": "Tool design: tool and stops together",
@@ -157,7 +165,7 @@ class PlanPanel(QWidget):
         f.addRow(self.status)
         lay.addWidget(g)
         self._costs_box(lay)
-        sg = QGroupBox("Show on the part")
+        sg = self.show_group = QGroupBox("Show on the part")  # state only: shown in the model tree
         sf = QVBoxLayout(sg)
         self.show_cov = QCheckBox("Coverage of each stop")
         self.show_cov.setToolTip(
@@ -208,6 +216,9 @@ class PlanPanel(QWidget):
         self.show_envelope.toggled.connect(lambda _: self._overlays())
         sf.addWidget(window.advanced_only(self.show_envelope))
         lay.addWidget(sg)
+        sg.setHidden(True)  # review round 2026-12-02: the overlays are switched in the model tree
+        for k, attr in OVERLAYS.items():
+            getattr(self, attr).toggled.connect(lambda on, k=k: self._overlay_toggled(k, on))
         from app.frame_search import FrameSearch
 
         self.frames = FrameSearch(window, self)
@@ -383,6 +394,69 @@ class PlanPanel(QWidget):
         )
         f.addRow(self.include_edges)
         return window.advanced_only(self.adv)
+
+    # --- the plans in the model tree ---------------------------------------------------------------
+
+    def overlay_rows(self) -> list[tuple[str, str, bool]]:
+        """(tree id, text, shown) of the show-on-part overlays (Advanced ones in Advanced mode)."""
+        adv = bool(getattr(self.w, "advanced", False))
+        return [
+            (k, getattr(self, a).text(), getattr(self, a).isChecked())
+            for k, a in OVERLAYS.items()
+            if adv or k not in ADVANCED_OVERLAYS
+        ]
+
+    def set_overlay(self, item_id: str, on: bool) -> None:
+        getattr(self, OVERLAYS[item_id]).setChecked(bool(on))
+
+    def _overlay_toggled(self, item_id: str, on: bool) -> None:
+        tree = getattr(self.w, "tree", None)
+        it = None if tree is None else tree._items.get(item_id)
+        if it is not None and (it.checkState(0) == Qt.CheckState.Checked) != on:
+            tree.set_checked(item_id, on)
+
+    def select_key(self, key: str) -> bool:
+        """Select (and show) the plan ``key`` in the list."""
+        sols = self.doc.get("results") if self.doc is not None else []
+        i = next((i for i, s in enumerate(sols) if s.key == key), None)
+        if i is None or i >= self.table.rowCount():
+            return False
+        self.table.selectRow(i)
+        return True
+
+    def tree_actions(self, item_id: str) -> list:
+        """Right-click entries of a plan (build its paths, delete it) and of the coverage
+        overlay (what it is coloured by)."""
+        from PySide6.QtGui import QAction
+
+        out = []
+        if item_id.startswith("study/") and self.doc is not None:
+            key = item_id.split("/", 1)[1]
+            a = QAction("Build paths", self)
+            a.triggered.connect(lambda: self.select_key(key) and self.w.paths.build())
+            out.append(a)
+            a = QAction("Delete plan", self)
+            a.triggered.connect(lambda: self.delete_plan(key))
+            out.append(a)
+        elif item_id == "overlay/cov":
+            for i in range(self.score_by.count()):
+                a = QAction(f"Colour by: {self.score_by.itemText(i)}", self)
+                a.setCheckable(True)
+                a.setChecked(i == self.score_by.currentIndex())
+                a.triggered.connect(lambda _=False, i=i: self._colour_by(i))
+                out.append(a)
+        return out
+
+    def _colour_by(self, i: int) -> None:
+        self.score_by.setCurrentIndex(i)
+        self.show_cov.setChecked(True)
+
+    def delete_plan(self, key: str) -> None:
+        """Remove the plan ``key`` from the project (one undo step)."""
+        sols = self.doc.get("results")
+        keep = [s for s in sols if s.key != key]
+        if len(keep) != len(sols):
+            self.w.undo_stack.push(QtCommand(SetItem(self.doc, "results", keep, "Delete plan")))
 
     def _rules_box(self):
         """Rule based: which rules a plan must meet (2-4 are what reaching a point means)."""
@@ -595,6 +669,7 @@ class PlanPanel(QWidget):
             self.w.view.set_target_colors(None)
             self._shown = None
             self._overlays()
+            self._results()
             return []
         sol = sols[i]
         pts = doc.get("targets").points
@@ -613,7 +688,13 @@ class PlanPanel(QWidget):
         self._shown = (i, colors)
         self._overlays()
         self.w.say(f"{sol.label}: {len(sol.stations)} station(s), cost {sol.cost:.3f}")
+        self._results()
         return colors
+
+    def _results(self) -> None:
+        r = getattr(self.w, "results", None)
+        if r is not None:
+            r.refresh()  # the Results dock follows the plan shown
 
     def coverage(self, sol):
         """Coverage of ``sol``: along its built paths when the Paths panel holds them, else by target."""
@@ -686,6 +767,8 @@ class PlanPanel(QWidget):
     def _overlays(self) -> None:
         """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
         doc, view = self.doc, self.w.view
+        if hasattr(self.w, "update_legend"):
+            self.w.update_legend()
         sols = doc.get("results") if doc is not None else []
         shown = self._shown if self._shown and self._shown[0] < len(sols) else None
         if shown is None or not (self.show_markers.isChecked() or self.show_ghosts.isChecked()):

@@ -8,13 +8,14 @@ from dataclasses import dataclass
 from core.process import PRESETS
 from core.schema import Targets
 
-STEPS = ("part", "surfaces", "equipment", "run", "report")
+STEPS = ("part", "surfaces", "equipment", "run", "paths", "report")
 LABELS = {
     "part": "1 Part",
     "surfaces": "2 Surfaces",
     "equipment": "3 Equipment",
     "run": "4 Run",
-    "report": "5 Report",
+    "paths": "5 Paths",
+    "report": "6 Report",
 }
 PROCESSES = ("sanding", "scanning", "grinding")
 SPACING_MM = {"sanding": 50.0, "scanning": 100.0, "grinding": 25.0}
@@ -25,9 +26,10 @@ class StepState:
     step: str
     done: bool
     missing: str = ""
+    optional: bool = False  # not asked for by the walkthrough, does not block later steps
 
 
-def steps(doc, reported: bool = False) -> list[StepState]:
+def steps(doc, reported: bool = False, paths_built: bool = False) -> list[StepState]:
     p = doc.project
     out = [
         StepState("part", p.part is not None, "Open a STEP or mesh file of the part."),
@@ -44,6 +46,12 @@ def steps(doc, reported: bool = False) -> list[StepState]:
             + ", and how the robot is carried.",
         ),
         StepState("run", bool(p.results), "Run the planner to find where the robot should stand."),
+        StepState(
+            "paths",
+            paths_built,
+            "Optional: build the robot paths (default settings) for a simulated cycle time.",
+            optional=True,
+        ),
         StepState("report", reported, "Export the PDF report."),
     ]
     for s in out:
@@ -53,7 +61,7 @@ def steps(doc, reported: bool = False) -> list[StepState]:
 
 
 def first_missing(doc, reported: bool = False) -> StepState | None:
-    return next((s for s in steps(doc, reported) if not s.done), None)
+    return next((s for s in steps(doc, reported) if not s.done and not s.optional), None)
 
 
 def apply_process(targets: Targets, group: str, process: str) -> Targets:

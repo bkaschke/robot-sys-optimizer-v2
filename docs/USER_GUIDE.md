@@ -26,8 +26,10 @@ walkthrough* highlights the next thing to do.
 
 ## Quote
 
-The Quote panel takes a part to a price-ready answer in five steps; each says what it still
-needs.
+The Quote panel takes a part to a price-ready answer in six steps; each says what it still
+needs. Once there is a plan, the panel shows the quote's numbers: stops, points reached, cycle
+time (*estimated* by the planner, or *simulated* once the paths are built), arm configuration
+changes, robot, tool and how it is carried.
 
 1. **Part**: *Open part...* takes a STEP file (CAD faces kept: one click picks a whole face) or
    an STL / OBJ / PLY mesh (units guessed from its size).
@@ -38,8 +40,10 @@ needs.
    X-Y rails, overhead gantry, mobile base, mobile base with lift).
 4. **Run**: *Run quick plan* finds the stops of the robot. Stops are coloured in the view; the
    Plan panel lists the plans, best first.
-5. **Report**: *Export PDF...* writes the report (HTML and PDF) with the view, the stops and the
-   cycle time.
+5. **Paths** (optional): *Build paths* builds the robot paths of the best plan with default
+   settings, for a simulated cycle time.
+6. **Report**: *Export PDF...* writes the report (HTML and PDF) with the view, the stops and the
+   cycle time, saying whether it is estimated or simulated.
 
 ## Placing and planning
 
@@ -147,7 +151,10 @@ These panels are for placing and comparing by hand:
     carrier travel, of an arm configuration change at a stop, of joint motion or cycle time. Hover
     a value for what raising it does; *Reset to defaults* puts them back. Each change is one undo
     step and marks earlier plans out of date: plan again to see its effect.
-  - **Show on the part**, for the plan selected in the list:
+- **Model tree ▸ Plans**: the plans, best first (click one to show it); right-click a plan to
+  *Build paths* or *Delete plan* (one undo step). Under them, while there is a plan, **Show on the
+  part** switches what is drawn for the selected plan (right-click *Coverage* to choose what it is
+  coloured by):
     - *Coverage of each stop*: the part painted in each stop's colour. Once the Paths panel has
       built the plan's paths it is the stripe the tool sweeps (the TCP's scan width, else the target
       spacing); before that, the area nearest each stop's targets. Another shade of a stop's colour
@@ -166,9 +173,19 @@ These panels are for placing and comparing by hand:
 
 - **Build paths** over the selected plan: the order of the points at each stop, the moves between
   them and the drives between stops, checked for collisions.
-- **Playback**: once paths are built, a bar under the 3D view plays, pauses and steps through the
-  motion (speed 0.5x to 10x of the cycle time). Robot links, the tool or the carriage turn red at a
+- **Playback**: a bar under the 3D view whenever there is a plan (*Build paths* on it until the
+  paths exist). It plays, pauses and steps one sample back / on (◀ ▶, hold to keep going), loops,
+  and plays at 0.5x to 10x of the cycle time. The strip under the slider is the cycle by stop
+  (the stops' colours); red ticks are issues, yellow ones planned configuration changes; click it
+  to jump there. Robot links, the tool or the carriage turn red at a
   sample that collides, and the bar names what touches what.
+- **Results** dock: the selected plan as a reach study. *Summary*: stops, points reached,
+  configuration changes, smallest clearance, joint-limit margin and manipulability, the cycle time
+  by part once the paths are built. *Stops* and *Points* tables (sortable; select a point to see
+  the robot reach it, the arrow keys step through the points). *Joints*: each joint's angle
+  (dotted: its limits) and speed over the cycle, once the paths are built. *Export points (CSV)*.
+- **Colour key**: the lower left of the view says what the colours shown mean (View ▸ Colour key
+  switches it).
 - **Programs**: export a robot program (URScript for UR, TP for FANUC, RAPID for ABB) and the cycle
   table (CSV) with the time of each stop.
 

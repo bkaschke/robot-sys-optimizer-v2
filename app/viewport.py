@@ -48,6 +48,9 @@ class Viewport(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.plotter = QtInteractor(self)
+        from app.legend import ViewLegend
+
+        self.legend = ViewLegend(self.plotter)  # colour key (the window fills it)
         lay.addWidget(self.plotter.interactor)
         self.doc = None
         self.actors: dict[str, list] = {k: [] for k in DRAWN}
@@ -209,6 +212,24 @@ class Viewport(QWidget):
         if doc is None:
             return
         getattr(self, f"_draw_{key}")(doc)
+
+    @property
+    def highlight_actor(self):
+        return getattr(self, "_hl_actor", None)
+
+    def show_highlight(self, P_world=None) -> None:
+        """A ring around one target point (the Results dock's selection); None: none."""
+        old = getattr(self, "_hl_actor", None)
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+            self._hl_actor = None
+        if P_world is not None and self.doc is not None:
+            r = 2.5 * getattr(self, "target_size_m", 0.02)
+            s = pv.Sphere(radius=r, center=np.asarray(P_world, float), theta_resolution=24, phi_resolution=16)
+            self._hl_actor = self.plotter.add_mesh(
+                s, color="#ffd60a", opacity=0.45, reset_camera=False, render=False, pickable=False
+            )
+        self.plotter.render()
 
     def show_coverage(self, mesh, rgb=None) -> None:
         """Paint the part by coverage (``mesh``: part frame, ``rgb``: (n_faces, 3) uint8) in place
