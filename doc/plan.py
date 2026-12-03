@@ -23,12 +23,12 @@ from core.schema import Solution, Station, TargetGroup
 
 PRESETS = ("quick", "thorough", "rules", "check")
 LABELS = {
-    "quick": "Quick (no refinement)",
-    "thorough": "Thorough (refined, zoned)",
-    "rules": "Rules only (fewest stations meeting every rule)",
+    "quick": "Quick (cost based, no refinement)",
+    "thorough": "Cost based (refined, zoned)",
+    "rules": "Rule based (fewest stations meeting the chosen rules)",
     "check": "Check only (from where the base is now)",
 }
-RULES_OBJECTIVES = ("Fewest stations", "Fewest configuration groups")
+RULES_OBJECTIVES = ("Fewest stations", "Fewest groups")  # opt.rules_plan.OBJECTIVES
 
 
 @dataclass
@@ -41,6 +41,7 @@ class PlanRequest:
     refine: str = "cmaes"
     rules_objective: str = "Fewest stations"
     sing_pct: float = 5.0  # rules: poses below this % of the best manipulability are skipped
+    rules: tuple = (1, 2, 3, 4, 5, 6)  # rules: opt.rules_plan.RULES that must hold (2-4 always)
     workers: int = 1
     # phase 14 (Advanced mode): v1's station planner options
     require_all: bool = False  # must be met: every point reached
@@ -400,12 +401,29 @@ def add_edge_targets(doc, edge):
     return t
 
 
+ALWAYS_RULES = (2, 3, 4)  # orientation, joint limits, collision: what "reached" means
+
+
+def rules_of(chosen) -> set[int]:
+    """The rules a rule-based plan must meet: ``chosen`` plus the reach rules. Raises
+    ValueError for a number that is not a rule."""
+    from opt.rules_plan import RULES
+
+    out = {int(r) for r in chosen}
+    bad = out - set(RULES)
+    if bad:
+        raise ValueError(f"no rule {sorted(bad)[0]} (rules are {min(RULES)}-{max(RULES)})")
+    return out | set(ALWAYS_RULES)
+
+
 def _rules(req, rmap, checker, base_st, args, site_obj, say, cancelled):
     """v1 ``ui/rules_ui.run``: fewest stations (or groups) meeting every rule."""
     from opt.placement import plan_stations
-    from opt.rules_plan import plan_rules, rule_counts, rule_texts
+    from opt.rules_plan import only, plan_rules, rule_counts, rule_texts
 
-    checker.settings.min_manip = float(req.sing_pct) / 100.0 * float(rmap.max_manip)
+    rules = rules_of(req.rules)
+    if 6 in rules:
+        checker.settings.min_manip = float(req.sing_pct) / 100.0 * float(rmap.max_manip)
 
     def run_k(k: int, exclude):
         st = replace(
@@ -413,9 +431,9 @@ def _rules(req, rmap, checker, base_st, args, site_obj, say, cancelled):
             first_k=k,
             max_stations=k,
             refine=False,
-            zoning=True,
-            require_all=True,
-            require_one_config=True,
+            zoning=5 in rules,
+            require_all=1 in rules,
+            require_one_config=5 in rules,
             patience=0,
             exclude=exclude or (),
             skip_below_min=exclude is not None,
@@ -442,14 +460,15 @@ def _rules(req, rmap, checker, base_st, args, site_obj, say, cancelled):
         patience=base_st.patience,
         cancelled=cancelled,
         say=lambda m: say(m, 0.5),
+        rules=rules,
     )
     if res.best is None:
         return [], "No plan found (rules only)."
     sol, results = res.best
-    sol.violations = rule_texts(rule_counts(sol, results), len(sol.stations))
+    sol.violations = rule_texts(only(rule_counts(sol, results), rules), len(sol.stations))
     sol.planner = f"rules: {req.rules_objective.lower()}"
     status = (
-        f"Rules: all met. Best: {sol.label}."
+        f"Rules: all chosen rules met. Best: {sol.label}."
         if res.passed
         else f"No plan meets every rule. Closest: {sol.label} ({'; '.join(sol.violations)})."
     )

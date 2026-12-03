@@ -78,8 +78,11 @@ system* ▸ *Add TCP here* puts a TCP exactly on one. *(advanced)* *Contact part
 allowed to touch the work), and *Collision geometry*: the package's mode, *Show collision shapes*
 (blue wireframe) and *Check* (names, stages, travel, meshes and their collision copies).
 
-*Tool shape (generative design)* (Plan panel): finds the **shortest tool** that reaches the
-targets with the allowed stops, then the best **bend / offset / roll** (or head pose), within the
+*Tool design* (Plan panel ▸ *Optimizer*): two versions. **Tool only (keep the plan's stops)**
+changes only the tool, for the stops of the plan chosen in the list (run a station plan first): the
+robot, rail and gantry positions stay. **Tool and stops together** plans the stops with each tool
+shape, so both change. Each finds the **shortest tool** that reaches the targets, then the best
+**bend / offset / roll** (or head pose; tool only does not do head-pose tools), within the
 ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and
 the value used now. The best designs are listed with points reached, stops and cost, plus how
 many points each tried length reaches. Double-click a design (or *Use this design*) to give the
@@ -130,8 +133,14 @@ These panels are for placing and comparing by hand:
   defaults* puts them back) and the speeds the cycle time uses (joint speed / acceleration / jerk,
   process and approach speed, carrier and lift speed, settle time per stop). Saved with the project.
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
-- **Plan** panel: presets *Quick*, *Thorough*, *Rules only*, *Check only*; the most stops allowed;
-  the edge-point check. A plan made before a change is marked out of date in the model tree.
+- **Plan** panel ▸ *Optimizer*: *Quick (cost based, no refinement)*, *Cost based (refined, zoned)*,
+  *Rule based*, *Check only* (from where the base is now), and the two *Tool design* versions (see
+  above). Only the settings the chosen optimizer uses are shown: the Costs for the cost-based ones
+  and tool design; for *Rule based* the **Rules** to meet (every point reached; one arm
+  configuration per group; the singularity limit; orientation, joint limits and collision are
+  always checked), the goal (fewest stations or fewest groups) and the singularity limit. Also the
+  most stops allowed and the edge-point check. A plan made before a change is marked out of date in
+  the model tree.
   - **Costs** (click to open): what the planner trades off, e.g. the cost of an extra stop, of
     carrier travel, of an arm configuration change at a stop, of joint motion or cycle time. Hover
     a value for what raising it does; *Reset to defaults* puts them back. Each change is one undo

@@ -28,7 +28,7 @@ COLS = ("Design", "Reaches", "Stops", "Cost")
 
 class ToolOptPanel(QGroupBox):
     def __init__(self, window, plan_panel):
-        super().__init__("Tool shape (generative design)")
+        super().__init__("Tool design")
         self.w, self.p = window, plan_panel
         self.result = None
         self._worker = None
@@ -111,7 +111,7 @@ class ToolOptPanel(QGroupBox):
             req.shape_evals = self.evals.value()
         return req
 
-    def run(self, block: bool = False, req=None) -> bool:
+    def run(self, block: bool = False, req=None, keep=None) -> bool:
         from doc.tool_opt import optimize_tool, why_not_tool_opt
 
         doc = self.w.doc
@@ -123,7 +123,7 @@ class ToolOptPanel(QGroupBox):
         req = req or self.request()
 
         def job(progress, cancelled):
-            return optimize_tool(doc, req, progress, cancelled)
+            return optimize_tool(doc, req, progress, cancelled, keep=keep)
 
         self.w.busy("Optimizing the tool shape", 0.0)
         if block:
