@@ -669,6 +669,7 @@ class PlanPanel(QWidget):
             self.w.view.set_target_colors(None)
             self._shown = None
             self._overlays()
+            self._results()
             return []
         sol = sols[i]
         pts = doc.get("targets").points
@@ -687,7 +688,13 @@ class PlanPanel(QWidget):
         self._shown = (i, colors)
         self._overlays()
         self.w.say(f"{sol.label}: {len(sol.stations)} station(s), cost {sol.cost:.3f}")
+        self._results()
         return colors
+
+    def _results(self) -> None:
+        r = getattr(self.w, "results", None)
+        if r is not None:
+            r.refresh()  # the Results dock follows the plan shown
 
     def coverage(self, sol):
         """Coverage of ``sol``: along its built paths when the Paths panel holds them, else by target."""

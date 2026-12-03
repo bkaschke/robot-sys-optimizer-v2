@@ -336,6 +336,8 @@ class PathsPanel(QWidget):
         self._draw_path()
         self._fill_table()
         self.w.plan._overlays()  # coverage follows the tool path now
+        if getattr(self.w, "results", None) is not None:
+            self.w.results.refresh()  # simulated cycle time and joint plots
         self.slider.blockSignals(True)
         self.slider.setRange(0, len(out.plan.samples) - 1)
         self.slider.setValue(0)

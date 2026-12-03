@@ -100,6 +100,9 @@ class MainWindow(QMainWindow):
         self.real = RealCellPanel(self)
         self.builder = BuilderPanel(self)
         self.study = StudyPanel(self)
+        from app.results_panel import ResultsPanel
+
+        self.results = ResultsPanel(self)
         lay.addWidget(self.paths.playbar)  # path playback under the view
         self.tree.item_selected.connect(self._tree_selected)
         self.tree.properties_requested.connect(self.show_properties)
@@ -119,6 +122,7 @@ class MainWindow(QMainWindow):
             ("Real cell", self.real, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Builder", self.builder, Qt.DockWidgetArea.RightDockWidgetArea),
             ("Studies", self.study, Qt.DockWidgetArea.RightDockWidgetArea),
+            ("Results", self.results, Qt.DockWidgetArea.RightDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
@@ -134,6 +138,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
         self.tabifyDockWidget(self.docks["Plan"], self.docks["Quote"])
         self.tabifyDockWidget(self.docks["Quote"], self.docks["Paths"])
+        self.tabifyDockWidget(self.docks["Paths"], self.docks["Results"])
         self.tabifyDockWidget(self.docks["Paths"], self.docks["Real cell"])
         self.tabifyDockWidget(self.docks["Real cell"], self.docks["Builder"])
         self.tabifyDockWidget(self.docks["Builder"], self.docks["Studies"])
@@ -427,6 +432,7 @@ class MainWindow(QMainWindow):
         self.tree.set_document(doc)
         self.props.set_document(doc)
         self.view.set_document(doc)
+        self.results.refresh()
         self.tools.document_changed()
         self.set_tool_mode("Orbit")
         self.targets.refresh()
@@ -456,6 +462,7 @@ class MainWindow(QMainWindow):
         self.plan.follow(item)
         self.quote.refresh()
         if item in ("results", "targets"):
+            self.results.refresh()
             self.paths.document_changed(item)
         if item in ("changer", "feedback", "markers", "targets", "tool", "robot"):
             self.real.refresh()
