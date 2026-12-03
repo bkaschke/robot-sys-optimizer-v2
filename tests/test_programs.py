@@ -53,3 +53,53 @@ def test_two_tcps_refused(built, tmp_path):
     o2.plan.stations[0].samples[0].tcp = "other_tcp"
     with pytest.raises(ValueError, match="TCPs"):
         export_program(doc, o2, "urscript", tmp_path)
+
+
+def _moves(text: str, key: str) -> list[str]:
+    """Program lines starting with ``key`` (after a FANUC line number)."""
+    out = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        head, _, rest = s.partition(":")
+        s = rest.strip() if head.isdigit() else s
+        if s.startswith(key):
+            out.append(s)
+    return out
+
+
+def test_blending_and_project_speeds(built, tmp_path):
+    """Review round 2026-12-02: moves within a run blend (UR r, FANUC CNT, ABB zone) by the project's
+    blend radius; the last move before a joint move, a carrier move or the end stops exactly. The
+    programs use the project's speeds."""
+    import re
+
+    doc, out = built
+    doc = copy.deepcopy(doc)
+    assert doc.get("cycle").blend_m == pytest.approx(0.005)
+    doc.set("cycle", doc.get("cycle").model_copy(update={"process_speed": 0.2}))
+    ur = export_program(doc, out, "urscript", tmp_path).read_text(encoding="utf-8")
+    moves = [
+        ln.strip() for ln in ur.splitlines() if ln.strip().startswith(("movel(", "movej(", "rso_carrier("))
+    ]
+    assert any("v=0.200" in m for m in moves if m.startswith("movel("))
+    for a, b in zip(moves, moves[1:], strict=False):
+        if a.startswith("movel(") and b.startswith("movel("):
+            assert "r=0.005" in a, a
+        elif a.startswith("move") and a[:6] != b[:6]:
+            assert "r=" not in a, (a, b)  # exact before a change of move kind / a carrier move
+    assert "r=" not in moves[-1]
+    fanuc = export_program(doc, out, "fanuc", tmp_path).read_text(encoding="utf-8")
+    lin = [m for m in _moves(fanuc, "L P[")]
+    assert lin and any("CNT50" in m for m in lin) and "FINE" in lin[-1]
+    rapid = export_program(doc, out, "rapid", tmp_path).read_text(encoding="utf-8")
+    ml = _moves(rapid, "MoveL")
+    assert any(", z5," in m for m in ml) and ", fine," in ml[-1]
+
+    doc.set("cycle", doc.get("cycle").model_copy(update={"blend_m": 0.0}))
+    ur0 = export_program(doc, out, "urscript", tmp_path).read_text(encoding="utf-8")
+    assert not re.search(r"r=0\.0*[1-9]", ur0)
+    assert "CNT" not in export_program(doc, out, "fanuc", tmp_path).read_text(encoding="utf-8")
+    assert not any(
+        ", z" in m
+        for m in _moves(export_program(doc, out, "rapid", tmp_path).read_text(encoding="utf-8"), "Move")
+    )

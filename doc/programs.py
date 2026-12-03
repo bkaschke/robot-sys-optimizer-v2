@@ -31,7 +31,10 @@ def export_program(doc, out, fmt: str, folder: Path, name: str = "rso_path") -> 
     known = {t.name for t in doc.get("tool").tcps}
     tcp = next((p.tcp for p in out.plan.samples if p.tcp in known), doc.get("tool").tcps[0].name)
     carrier = doc.carrier() if doc.get("axis").mode == "movable" else None
-    text = program(fmt, out.plan, tm.T_flange_tcp(tcp), doc.T_world_part(), carrier, name=name)
+    from doc.cycle import cycle_settings
+
+    cs = cycle_settings(doc)  # the project's speeds and blend radius
+    text = program(fmt, out.plan, tm.T_flange_tcp(tcp), doc.T_world_part(), carrier, cs=cs, name=name)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{name}{FORMATS[fmt]}"

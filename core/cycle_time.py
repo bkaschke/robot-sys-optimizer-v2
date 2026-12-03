@@ -38,6 +38,7 @@ class CycleSettings:
     # joint speed / acceleration / jerk limits) or "trapezoid" (one profile per run, pre-v10)
     timing: str = "topp"
     joint_jerk: float = 10.0  # rad/s^3 (0 = no jerk limit)
+    blend_m: float = 0.005  # exported programs: blend radius between moves of a run (0 = exact stops)
 
 
 def trapezoid(d: float, v: float, a: float) -> float:

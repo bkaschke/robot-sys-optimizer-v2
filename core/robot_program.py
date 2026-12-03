@@ -142,6 +142,31 @@ def program(
     raise ValueError(f"unknown program format {fmt!r}; have {tuple(FORMATS)}")
 
 
+ABB_ZONES = (0, 1, 5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 150, 200)  # predefined zonedata (mm)
+
+
+def blends(st, cs, coord: bool) -> list[bool]:
+    """Per step: does it blend into the next one? Only a linear or joint move followed by a move
+    of the same kind (review round 2026-12-02): the last move of a run, before a joint move, a
+    carrier move, a skipped point or the end, stops exactly; nothing blends with a blend radius of 0
+    or a coordinated carrier (the carrier call between moves blocks)."""
+    if coord or cs.blend_m <= 0:
+        return [False] * len(st)
+    return [
+        s.kind in ("lin", "joint") and i + 1 < len(st) and st[i + 1].kind == s.kind for i, s in enumerate(st)
+    ]
+
+
+def _cnt(cs) -> int:
+    """FANUC CNT for the blend radius: 5 mm -> CNT50 (v1's value), at most CNT100."""
+    return int(min(100, max(1, round(cs.blend_m * 1000 * 10))))
+
+
+def _zone(cs) -> str:
+    mm = cs.blend_m * 1000
+    return f"z{min(ABB_ZONES[1:], key=lambda z: abs(z - mm))}"
+
+
 def _ur_pose(T: np.ndarray) -> str:
     return "p[" + ", ".join(f"{v:.6f}" for v in (*T[:3, 3], *_rotvec(T[:3, :3]))) + "]"
 
@@ -168,7 +193,9 @@ def _urscript(st, frames, coord, tool, cs, name) -> str:
         "  end",
     ]
     vj, aj = cs.joint_speed, cs.joint_acc
-    for s in st:
+    bl = blends(st, cs, coord)
+    for i, s in enumerate(st):
+        r = f", r={cs.blend_m:.3f}" if bl[i] else ""
         if s.kind == "skip":
             lines.append(f"  # skipped ({s.note}): no joint solution, {s.issue}")
             continue
@@ -180,16 +207,16 @@ def _urscript(st, frames, coord, tool, cs, name) -> str:
         elif s.kind == "joint":
             if coord and s.carrier:
                 lines.append(f"  rso_carrier({_ur_list(s.carrier)})")
-            lines.append("  movej([" + ", ".join(f"{v:.6f}" for v in s.q) + f"], a={aj:.3f}, v={vj:.3f})")
+            lines.append("  movej([" + ", ".join(f"{v:.6f}" for v in s.q) + f"], a={aj:.3f}, v={vj:.3f}{r})")
         else:
             if coord and s.carrier:
                 lines.append(f"  rso_carrier({_ur_list(s.carrier)})")
                 Tb = frames[0] @ s.T
-                lines.append(f"  movel({_ur_pose(Tb)}, a={cs.linear_acc:.3f}, v={cs.process_speed:.3f})")
+                lines.append(f"  movel({_ur_pose(Tb)}, a={cs.linear_acc:.3f}, v={cs.process_speed:.3f}{r})")
             else:
                 lines.append(
                     f"  movel(pose_trans(uf_{s.frame + 1}, {_ur_pose(s.T)}), a={cs.linear_acc:.3f}, "
-                    f"v={cs.process_speed:.3f})"
+                    f"v={cs.process_speed:.3f}{r})"
                 )
     lines += ["end", f"{name}()", ""]
     return "\n".join(lines)
@@ -210,7 +237,9 @@ def _fanuc(st, frames, coord, tool, cs, name) -> str:
     body, pos = [], []
     n = 0
     uf = None
-    for s in st:
+    bl = blends(st, cs, coord)
+    for i, s in enumerate(st):
+        term = f"CNT{_cnt(cs)}" if bl[i] else "FINE"
         if s.kind == "skip":
             body.append(f"   ! skipped ({s.note}): no joint solution, {s.issue} ;")
             continue
@@ -229,11 +258,11 @@ def _fanuc(st, frames, coord, tool, cs, name) -> str:
                 f"E{i + 1}= {float(v) * 1000:.3f}  mm" for i, v in enumerate(s.carrier.values())
             )
         if s.kind == "joint":
-            body.append(f"   J P[{n}] {min(100, int(round(100 * cs.joint_speed / 3.14)))}% FINE ;")
+            body.append(f"   J P[{n}] {min(100, int(round(100 * cs.joint_speed / 3.14)))}% {term} ;")
             jj = ",\t".join(f"J{i + 1}= {np.degrees(v):.3f} deg" for i, v in enumerate(s.q))
             pos.append(f"P[{n}]{{\n   GP1:\n\tUF : {uf + 1}, UT : 1,\n\t{jj}{ext}\n}};")
         else:
-            body.append(f"   L P[{n}] {cs.process_speed * 1000:.0f}mm/sec CNT50 ;")
+            body.append(f"   L P[{n}] {cs.process_speed * 1000:.0f}mm/sec {term} ;")
             x, y, z = (s.T[:3, 3] * 1000).tolist()
             w, p, r = _wpr(s.T[:3, :3])
             pos.append(
@@ -288,7 +317,9 @@ def _rapid(st, frames, coord, tool, cs, name) -> str:
     body = ["  PROC main()", "    ConfL \\Off;", "    ConfJ \\Off;"]
     n = 0
     vp = f"[{cs.process_speed * 1000:.0f},500,5000,1000]"
-    for s in st:
+    bl = blends(st, cs, coord)
+    for i, s in enumerate(st):
+        zone = _zone(cs) if bl[i] else "fine"
         if s.kind == "skip":
             body.append(f"    ! skipped ({s.note}): no joint solution, {s.issue}")
             continue
@@ -302,10 +333,10 @@ def _rapid(st, frames, coord, tool, cs, name) -> str:
         if s.kind == "joint":
             jj = ",".join(f"{np.degrees(v):.3f}" for v in s.q)
             decl.append(f"  CONST jointtarget j{n} := [[{jj}],{extax(s.carrier)}];")
-            body.append(f"    MoveAbsJ j{n}, v500, fine, rso_tool;")
+            body.append(f"    MoveAbsJ j{n}, v500, {zone}, rso_tool;")
         else:
             decl.append(f"  CONST robtarget p{n} := [{pose(s.T)},{_abb_conf(s.q)},{extax(s.carrier)}];")
-            body.append(f"    MoveL p{n}, {vp}, z5, rso_tool \\WObj:=rso_wobj{s.frame + 1};")
+            body.append(f"    MoveL p{n}, {vp}, {zone}, rso_tool \\WObj:=rso_wobj{s.frame + 1};")
     body += [
         "  ENDPROC",
         "  PROC rso_carrier()",

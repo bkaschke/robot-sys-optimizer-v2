@@ -35,6 +35,14 @@ SPEEDS = {
     "carrier_acc": ("Carrier acceleration", "mm/s²", 0.001, 0, ""),
     "lift_speed": ("Lift speed", "mm/s", 0.001, 0, ""),
     "settle_s": ("Settle per stop", "s", 1.0, 1, "The carrier settles / localises before the arm starts."),
+    "blend_m": (
+        "Blend radius",
+        "mm",
+        0.001,
+        1,
+        "Exported programs: moves of a run blend by this radius (UR r, FANUC CNT, ABB zone); the last\n"
+        "move before a joint move, a carrier move or the end stops exactly. 0 = every move stops exactly.",
+    ),
 }
 COLS = ("Joint", "Min (°)", "Max (°)", "Home (°)")
 

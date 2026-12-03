@@ -58,6 +58,8 @@ class CycleSpeeds(_Item):
     carrier_acc: float = Field(default=0.5, gt=0)  # m/s^2
     lift_speed: float = Field(default=0.1, gt=0)  # m/s
     settle_s: float = Field(default=1.0, ge=0)  # per stop, before the arm starts
+    # review round 2026-12-02: blend radius of the exported programs (m; 0 = every move stops exactly)
+    blend_m: float = Field(default=0.005, ge=0, le=0.2)
 
 
 class BodyGeom(_Item):
