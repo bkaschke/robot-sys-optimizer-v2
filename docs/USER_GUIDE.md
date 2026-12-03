@@ -159,6 +159,14 @@ These panels are for placing and comparing by hand:
     carrier travel, of an arm configuration change at a stop, of joint motion or cycle time. Hover
     a value for what raising it does; *Reset to defaults* puts them back. Each change is one undo
     step and marks earlier plans out of date: plan again to see its effect.
+  - **Arm configuration** (saved with the project, used by every optimizer, the tool design and
+    the paths): shoulder, elbow and wrist each *Any*, *Prefer +/−* or *Require +/−*, the signs of
+    the robot's configuration label (e.g. S+E−W+; Results ▸ Points shows each point's). *Prefer*
+    is a cost: that configuration is used wherever it reaches the point, so fewer configuration
+    changes (and fewer pauses) at a stop. *Require* is a rule: another one is never used, and points
+    only another one reaches stay unreached ("arm configuration not allowed", yellow by reason).
+    On the mobile_lift example, requiring the most used one (S−E+W+) gives one configuration per
+    stop and no reconfiguration (cycle 452 s → 411 s); preferring it, 354 s.
 - **Model tree ▸ Plans**: the plans, best first (click one to show it); right-click a plan to
   *Build paths* or *Delete plan* (one undo step). Under them, while there is a plan, **Show on the
   part** switches what is drawn for the selected plan (right-click *Coverage* to choose what it is
@@ -187,15 +195,30 @@ These panels are for placing and comparing by hand:
   (the stops' colours); red ticks are issues, yellow ones planned configuration changes; click it
   to jump there. Robot links, the tool or the carriage turn red at a
   sample that collides, and the bar names what touches what.
+- **Motion**: process moves run at a **constant surface speed** (the process speed, ramping up and
+  down only at a run's ends, slower only where a joint cannot follow; Robot settings ▸ Speeds ▸
+  *Constant surface speed*, off = as fast as the limits allow, slowing at corners). Moves to,
+  from and between surface runs stay time-optimal. *Shortcut chained joint moves* (Paths ▸
+  advanced, on by default) replaces detours between two surface runs of a stop with straight joint
+  moves where they are collision-free; the tool still backs off and approaches along its axis.
 - **Results** dock: the selected plan as a reach study. *Summary*: stops, points reached,
   configuration changes, smallest clearance, joint-limit margin and manipulability, the cycle time
   by part once the paths are built. *Stops* and *Points* tables (sortable; select a point to see
   the robot reach it, the arrow keys step through the points). *Joints*: each joint's angle
   (dotted: its limits) and speed over the cycle, once the paths are built. *Export points (CSV)*.
+  Once the paths are built the Summary also rates the motion: a **smoothness score** (share of the
+  surface moved at the process speed × share of the cycle something moves × 0.9 per arm
+  reconfiguration), the surface speed held and its dips, reconfigurations, time stopped, the peak
+  joint speed (and its share of that joint's limit) and the joint jerk (99th percentile).
 - **Colour key**: the lower left of the view says what the colours shown mean (View ▸ Colour key
   switches it).
 - **Programs**: export a robot program (URScript for UR, TP for FANUC, RAPID for ABB) and the cycle
-  table (CSV) with the time of each stop.
+  table (CSV) with the time of each stop. Programs use the project's speeds. Surface moves blend
+  into the next one by the **blend radius** (Robot settings ▸ Speeds, default 5 mm; UR `r`, FANUC
+  CNT, 5 mm = CNT50, ABB the largest zone within it), at most 0.4 × the spacing to the
+  neighbouring points so blends never overlap; approach, lift and retract moves, joint moves and
+  the last move before a carrier move or the end stop exactly (FINE / `fine`). 0 = every move
+  stops exactly.
 
 ## Builder
 
