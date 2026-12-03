@@ -74,3 +74,34 @@ def test_set_home_undo(win):
     assert np.allclose(np.radians(win.doc.get("robot").home_deg), j.q)
     win.undo_stack.undo()
     assert win.doc.get("robot").home_deg is None
+
+
+def test_jog_speed_and_step_mode(win, qtbot):
+    """User, 2026-12-02: a jog speed setting. Continuous: held buttons move at the chosen speed;
+    Step: one increment per click."""
+    j = win.jog
+    assert j.mode.currentText() == "Continuous" and j.speed.value() == 25
+    j.frame.setCurrentText("World")
+    assert j.tick_amount(0) == pytest.approx(0.25 * 0.25 * 0.040)  # m per 40 ms tick
+    j.speed.setValue(100)
+    assert j.tick_amount(0) == pytest.approx(0.25 * 0.040)
+    assert j.tick_amount(3) == pytest.approx(np.radians(45) * 0.040)
+    assert j.speed.isVisibleTo(win) and not j.step.isVisibleTo(win)
+
+    j.frame.setCurrentText("Joint")
+    j.speed.setValue(50)
+    q0 = np.array(win.view.joints(), float)
+    j.start(0, +1)
+    qtbot.wait(400)
+    j.stop()
+    moved = np.degrees(np.array(win.view.joints(), float)[0] - q0[0])
+    assert 0.25 * 0.4 * 22.5 < moved < 2.0 * 0.4 * 22.5  # about 22.5 deg/s for 0.4 s
+    q1 = np.array(win.view.joints(), float)
+    qtbot.wait(150)
+    assert np.allclose(win.view.joints(), q1)  # released: stopped
+
+    j.mode.setCurrentText("Step")
+    assert j.step.isVisibleTo(win) and not j.speed.isVisibleTo(win)
+    j.joint_step.setValue(10)
+    j.buttons[0][1].click()
+    assert np.degrees(np.array(win.view.joints(), float)[0] - q1[0]) == pytest.approx(10)
