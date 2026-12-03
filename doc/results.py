@@ -181,3 +181,69 @@ def stop_times(out) -> dict[int, float]:
     for i in range(1, min(len(S), len(T))):
         acc[S[i].station] = acc.get(S[i].station, 0.0) + max(0.0, T[i] - T[i - 1])
     return acc
+
+
+def score(surface_held_pct: float, stopped_s: float, total_s: float, reconfigurations: int) -> float:
+    """Smoothness score 0-100 (review round 2026-12-02): the share of the surface moved at the
+    process speed x the share of the cycle something moves x 0.9 per arm reconfiguration."""
+    moving = 1.0 - (stopped_s / total_s if total_s > 0 else 0.0)
+    s = 100.0 * (surface_held_pct / 100.0) * max(0.0, moving) * 0.9 ** max(0, int(reconfigurations))
+    return float(min(100.0, max(0.0, s)))
+
+
+def smoothness(doc, out) -> dict:
+    """How smoothly built paths ``out`` move (review round 2026-12-02): peak joint speed (deg/s,
+    per sample step) and its share of that joint's limit (the cycle joint speed or the robot's,
+    the lower), the 99th percentile of joint jerk (deg/s^3, finite differences: a spike-robust
+    peak), arm reconfigurations, time stopped (nothing moves: settling, waiting), the share of the
+    surface moved at the process speed and its dips, and ``score``."""
+    from doc.cycle import cycle_settings
+    from doc.paths import surface_speed
+
+    S, T = out.plan.samples, out.times
+    t, q, _ = joint_series(out)
+    cs = cycle_settings(doc)
+    total = float(out.cycle.get("total", T[-1] if T else 0.0))
+    peak = pct = jerk = 0.0
+    if len(t) > 1:
+        dt = np.diff(t)
+        ok = dt > 1e-9
+        v = np.zeros((len(dt), q.shape[1]))
+        v[ok] = np.diff(q, axis=0)[ok] / dt[ok, None]
+        i, j = np.unravel_index(int(np.argmax(np.abs(v))), v.shape)
+        peak = float(abs(v[i, j]))
+        lim = np.degrees(cs.joint_speed)
+        r = doc.robot_model()
+        if r is not None:
+            vl = np.asarray(r.model.velocityLimit, float)
+            if j < len(vl) and vl[j] > 0:
+                lim = min(lim, float(np.degrees(vl[j])))
+        pct = 100.0 * peak / lim if lim > 0 else 0.0
+        tm = 0.5 * (t[1:] + t[:-1])[ok]
+        vv = v[ok]
+        if len(vv) > 2:
+            a = np.diff(vv, axis=0) / np.maximum(np.diff(tm), 1e-3)[:, None]
+            jj = np.abs(np.diff(a, axis=0)) / np.maximum(np.diff(tm)[1:], 1e-3)[:, None]
+            jerk = float(np.percentile(jj.max(axis=1), 99)) if len(jj) else 0.0
+    stopped = float(out.cycle.get("settle", 0.0))  # the carrier settles / localises: nothing moves
+    for k in range(1, min(len(S), len(T))):  # within a stop, samples where neither arm nor carrier move
+        a, b = S[k - 1], S[k]
+        if a.station != b.station or a.q is None or b.q is None or b.kind == "carrier":
+            continue
+        if (a.carrier or {}) == (b.carrier or {}) and np.max(
+            np.abs(np.asarray(a.q) - np.asarray(b.q))
+        ) < 1e-6:
+            stopped += max(0.0, float(T[k] - T[k - 1]))
+    sp = surface_speed(doc, out)
+    reconf = int(out.plan.counts().get("reconfigure", 0))
+    held = 100.0 * sp["held"]
+    return {
+        "peak_speed_deg_s": peak,
+        "peak_speed_pct": pct,
+        "peak_jerk_deg_s3": jerk,
+        "reconfigurations": reconf,
+        "stopped_s": min(stopped, total) if total > 0 else stopped,
+        "surface_held_pct": held,
+        "surface_dips": int(sp["dips"]),
+        "score": score(held, stopped, total, reconf),
+    }
