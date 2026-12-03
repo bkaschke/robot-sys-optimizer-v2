@@ -289,3 +289,27 @@ def test_advanced_mode(qtbot, monkeypatch):
         w2.set_advanced(False)
     finally:
         w2.close()
+
+
+def test_view_cube_drag_orbits(win, qtbot):
+    """Review round 2026-12-02: drag the cube to orbit the view; a click still snaps to a side."""
+    import numpy as np
+
+    p = win.view.plotter
+    cube = win.view.cube
+    cube.click((0, -1, 0))  # front
+    fp0 = np.array(p.camera.focal_point)
+    x, y = _display(cube, (0.0, -0.5, 0.0))
+    iren = p.iren.interactor
+    iren.SetEventPosition(x, y)
+    iren.InvokeEvent("LeftButtonPressEvent")
+    for k in range(1, 6):
+        iren.SetEventPosition(x + 8 * k, y)
+        iren.InvokeEvent("MouseMoveEvent")
+    iren.InvokeEvent("LeftButtonReleaseEvent")
+    d = np.subtract(p.camera.focal_point, p.camera.position)
+    d /= np.linalg.norm(d)
+    assert not np.allclose(d, (0, 1, 0), atol=1e-3)  # turned by the drag, not snapped back to front
+    assert abs(d[2]) < 1e-6  # a sideways drag turns about the vertical only
+    assert np.allclose(p.camera.focal_point, fp0)  # orbits about the point looked at
+    assert not cube.dragging

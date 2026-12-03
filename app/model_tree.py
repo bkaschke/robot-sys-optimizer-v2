@@ -94,7 +94,11 @@ class ModelTree(QTreeWidget):
         self._add(None, "tool", f"Tool  {tool}", checkable=p.end_effector is not None)
         axis = p.base.carrier if p.base.mode == "movable" else "none (fixed base)"
         self._add(None, "axis", f"External axis  {axis}", checkable=True)
-        self._add(None, "stayouts", f"Stay-out zones  ({len(p.stayouts)})", checkable=bool(p.stayouts))
+        so = self._add(None, "stayouts", f"Stay-out zones  ({len(p.stayouts)})", checkable=bool(p.stayouts))
+        from doc.safety import label
+
+        for i, z in enumerate(p.stayouts):  # select one to move it with the handle
+            self._add(so, f"stayouts/{i}", label(z))
         st = self._add(None, "studies", f"Plans  ({len(p.results)})")
         warn = self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning)
         for sol in p.results:
