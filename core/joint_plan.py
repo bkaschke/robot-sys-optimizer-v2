@@ -17,8 +17,28 @@ import numpy as np
 
 def _edge_ok(collides, q1: np.ndarray, q2: np.ndarray, step: float, check_end: bool) -> bool:
     n = max(1, int(np.ceil(np.max(np.abs(q2 - q1)) / step)))
-    last = n + 1 if check_end else n
-    return not any(collides(q1 + (i / n) * (q2 - q1)) for i in range(1, last))
+    last = n if check_end else n - 1
+    return not any(collides(q1 + (i / n) * (q2 - q1)) for i in _bisection(last, n))
+
+
+def _bisection(last: int, n: int) -> list[int]:
+    """Samples 1..``last`` of an edge cut in ``n``, middle first, then the quarters, ...: a
+    blocked joint move is usually blocked away from its ends, so it is rejected after a few
+    collision checks (phase 17: three quarters of the path build time was edge checks)."""
+    out, seen, spans = [], set(), [(0, n)]
+    while spans:
+        nxt = []
+        for a, b in spans:
+            if b - a < 2:
+                continue
+            m = (a + b) // 2
+            if m not in seen and 1 <= m <= last:
+                seen.add(m)
+                out.append(m)
+            nxt += [(a, m), (m, b)]
+        spans = nxt
+    out += [i for i in range(1, last + 1) if i not in seen]  # the ends (spans of one)
+    return out
 
 
 def densify(path: list[np.ndarray], step: float) -> list[np.ndarray]:
