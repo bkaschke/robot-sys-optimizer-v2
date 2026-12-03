@@ -227,6 +227,9 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        self.legend_action = self._act(v, "Colour &key", lambda on: self.view.legend.setVisible(on))
+        self.legend_action.setCheckable(True)
+        self.legend_action.setChecked(True)
         self.dark_action = self._act(v, "&Dark mode", self.set_dark, "Ctrl+Shift+D")
         self.dark_action.setCheckable(True)
         self.advanced_action = self._act(v, "&Advanced mode", self.set_advanced, "Ctrl+Shift+A")
@@ -338,6 +341,7 @@ class MainWindow(QMainWindow):
         self._adv_widgets = alive
         if getattr(self, "tree", None) is not None:
             self.tree.rebuild()  # the Advanced overlays of a plan
+            self.update_legend()  # unreached by reason
         if save:
             from app.graphics import store
 
@@ -433,6 +437,7 @@ class MainWindow(QMainWindow):
         self.props.set_document(doc)
         self.view.set_document(doc)
         self.results.refresh()
+        self.update_legend()
         self.tools.document_changed()
         self.set_tool_mode("Orbit")
         self.targets.refresh()
@@ -468,6 +473,13 @@ class MainWindow(QMainWindow):
             self.real.refresh()
         self.tree.rebuild()
         self.props.reload()
+        self.update_legend()
+
+    def update_legend(self) -> None:
+        """The colour key follows what the view shows (review round 2026-12-02)."""
+        from app import legend
+
+        self.view.legend.set(legend.entries(self))
 
     def save(self) -> bool:
         if self.doc is None:

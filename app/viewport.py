@@ -48,6 +48,9 @@ class Viewport(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.plotter = QtInteractor(self)
+        from app.legend import ViewLegend
+
+        self.legend = ViewLegend(self.plotter)  # colour key (the window fills it)
         lay.addWidget(self.plotter.interactor)
         self.doc = None
         self.actors: dict[str, list] = {k: [] for k in DRAWN}

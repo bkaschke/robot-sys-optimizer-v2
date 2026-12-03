@@ -767,6 +767,8 @@ class PlanPanel(QWidget):
     def _overlays(self) -> None:
         """Redraw coverage for the shown plan (cleared when off or no plan is shown)."""
         doc, view = self.doc, self.w.view
+        if hasattr(self.w, "update_legend"):
+            self.w.update_legend()
         sols = doc.get("results") if doc is not None else []
         shown = self._shown if self._shown and self._shown[0] < len(sols) else None
         if shown is None or not (self.show_markers.isChecked() or self.show_ghosts.isChecked()):
