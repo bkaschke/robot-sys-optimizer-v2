@@ -246,6 +246,10 @@ class MainWindow(QMainWindow):
         self.dark_action = self._act(v, "&Dark mode", self.set_dark, "Ctrl+Shift+D")
         self.dark_action.setCheckable(True)
         self.advanced_action = self._act(v, "&Advanced mode", self.set_advanced, "Ctrl+Shift+A")
+        self.mode_action = self._act(
+            v, "&Quick quote mode", lambda on: self.set_mode("quote" if on else "engineering")
+        )
+        self.mode_action.setCheckable(True)
         self.advanced_action.setCheckable(True)
         self.advanced_action.setChecked(self.advanced)
         self.advanced_action.setToolTip(
@@ -337,6 +341,44 @@ class MainWindow(QMainWindow):
         if not self.advanced:
             widget.setHidden(True)  # never setVisible(True) here: an unparented widget would pop up
         return widget
+
+    MODE_KEY = "ui/mode"
+    mode = "engineering"
+    QUOTE_DOCKS = ("Quote", "Results")
+
+    def set_mode(self, mode: str, save: bool = True) -> None:
+        """Quick quote (sales / application engineers: the Quote steps, the 3D view and the Results
+        summary) or engineering (every panel), in place (review round 2026-12-02); remembered."""
+        mode = "quote" if mode == "quote" else "engineering"
+        if mode == "quote":
+            if self.mode != "quote":
+                self._eng_advanced = self.advanced
+            self.set_advanced(False, save=False)
+            for title, d in self.docks.items():
+                d.setVisible(title in self.QUOTE_DOCKS)
+            self.docks["Quote"].raise_()
+            want = min(self.quote.sizeHint().width() + 40, int(self.width() * 0.5))  # steps not cut off
+            self.resizeDocks([self.docks["Quote"]], [want], Qt.Orientation.Horizontal)
+        else:
+            for title, d in self.docks.items():
+                if title != "Guide":
+                    d.setVisible(True)
+            if self.mode == "quote":
+                self.set_advanced(getattr(self, "_eng_advanced", self.advanced), save=False)
+            self.docks["Quote"].raise_()
+        self.mode = mode
+        self.results.set_summary_only(mode == "quote")
+        self.quote.engineering_btn.setVisible(mode == "quote")
+        if self.mode_action.isChecked() != (mode == "quote"):
+            self.mode_action.blockSignals(True)
+            self.mode_action.setChecked(mode == "quote")
+            self.mode_action.blockSignals(False)
+        if save:
+            from app.graphics import store
+
+            s = store()
+            s.setValue(self.MODE_KEY, mode)
+            s.sync()
 
     def set_advanced(self, on: bool, save: bool = True) -> None:
         on = bool(on)
@@ -451,6 +493,7 @@ class MainWindow(QMainWindow):
         self.view.set_document(doc)
         self.mover.attach(None)
         self.paths.document_changed()
+        self.paths.process_map.reset()  # another part, tool and footprint
         self.results.refresh()
         self.update_legend()
         self.tools.document_changed()
@@ -512,6 +555,7 @@ class MainWindow(QMainWindow):
             self.plan.frames.update_state()  # the position search needs a rail / gantry
             self.plan.tool_opt.update_state()  # needs a tool shape with a range
         self.plan.follow(item)
+        self.paths.process_map.document_changed(item)
         self.quote.refresh()
         if item in ("results", "targets"):
             self.results.refresh()

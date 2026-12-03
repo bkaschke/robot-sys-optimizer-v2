@@ -41,10 +41,12 @@ def main(argv: list[str]) -> int:
     if len(argv) > 1:
         w.open_folder(Path(argv[1]))
     else:
-        from app.start_page import show_at_start
+        from app.start_page import last_mode, show_at_start
 
         if show_at_start():
-            w.start_page()
+            w.start_page()  # it asks Quick quote or Engineering
+        else:
+            w.set_mode(last_mode(), save=False)
     return qapp.exec()
 
 

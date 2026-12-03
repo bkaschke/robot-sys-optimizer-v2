@@ -97,6 +97,10 @@ class PathsPanel(QWidget):
         self.status.setWordWrap(True)
         f.addRow(self.status)
         lay.addWidget(g)
+        from app.process_map_box import ProcessMapBox
+
+        self.process_map = ProcessMapBox(window, self)  # pass / dwell map, the tool's footprint
+        lay.addWidget(self.process_map)
 
         # playback: a bar under the 3D view (the window places ``playbar``), shown once paths exist
         from PySide6.QtWidgets import QWidget
@@ -389,6 +393,7 @@ class PathsPanel(QWidget):
         self._draw_path()
         self._fill_table()
         self.w.plan._overlays()  # coverage follows the tool path now
+        self.process_map.reset()  # the process map of the new paths
         if getattr(self.w, "results", None) is not None:
             self.w.results.refresh()  # simulated cycle time and joint plots
         self.w.quote.refresh()  # the Quote's Paths step and cycle time
@@ -445,6 +450,7 @@ class PathsPanel(QWidget):
         self.status.setText("")
         self._enable()
         self.w.view.show_sample(None, None, None)
+        self.process_map.reset()
 
     # --- playback -------------------------------------------------------------------------------
 
@@ -469,6 +475,7 @@ class PathsPanel(QWidget):
             self.slider.blockSignals(True)
             self.slider.setValue(i)
             self.slider.blockSignals(False)
+        self.process_map.update_to(i)  # the part painted up to here
 
     def _checker(self):
         """The exact collision checker of the built paths' cell (made once, on the first collision

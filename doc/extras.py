@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class _Item(BaseModel):
@@ -115,6 +116,41 @@ class JointPreference(_Item):
         )
 
 
+PLUME_DEFAULT = ((0.1, 0.08), (0.2, 0.15), (0.3, 0.22))  # spray: stand-off (m) -> spray width (m)
+AUTO_SHAPE = {"sanding": "disc", "grinding": "disc", "scanning": "fov", "spraying": "plume"}
+
+
+class Footprint(_Item):
+    """What the tool covers on the surface, for the pass / dwell map and drawn on the tool (review
+    round 2026-12-02; visual only, not a plan input). ``shape`` "auto" follows the tool's process:
+    a disc (sander / grinder pad, ``disc_d_m``), a scanner's field of view (``fov_w_m`` across the
+    tool's x, ``fov_d_m`` along its y) or a spray plume: ``plume`` maps the gun's stand-off to the
+    spray width, used at ``plume_standoff_m``."""
+
+    shape: Literal["auto", "disc", "fov", "plume"] = "auto"
+    disc_d_m: float = Field(default=0.15, gt=0, le=2.0)
+    fov_w_m: float = Field(default=0.2, gt=0, le=5.0)
+    fov_d_m: float = Field(default=0.15, gt=0, le=5.0)
+    plume: list[tuple[float, float]] = Field(default_factory=lambda: list(PLUME_DEFAULT), min_length=1)
+    plume_standoff_m: float = Field(default=0.2, gt=0, le=2.0)
+
+    @field_validator("plume")
+    @classmethod
+    def _plume(cls, v: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        if any(s <= 0 or w <= 0 for s, w in v):
+            raise ValueError("plume stand-offs and widths must be > 0")
+        return sorted((float(s), float(w)) for s, w in v)
+
+    def resolved(self, process: str) -> str:
+        """The shape used: ``shape``, or for "auto" the tool's process's (a disc otherwise)."""
+        return self.shape if self.shape != "auto" else AUTO_SHAPE.get(process, "disc")
+
+    def width_m(self) -> float:
+        """Spray width at the gun's stand-off (linear in the table, held past its ends)."""
+        s, w = zip(*self.plume, strict=True)
+        return float(np.interp(self.plume_standoff_m, s, w))
+
+
 EXTRAS: dict[str, type[_Item]] = {
     "changer": ChangerSettings,
     "feedback": Feedback,
@@ -123,5 +159,6 @@ EXTRAS: dict[str, type[_Item]] = {
     "collision": CollisionGeometry,
     "view": ViewState,
     "joint_pref": JointPreference,
+    "footprint": Footprint,
 }
 PLAN_INPUTS = ("changer", "feedback", "joint_pref")  # extras a plan depends on

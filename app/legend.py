@@ -19,6 +19,10 @@ def entries(window) -> list[tuple[str, str]]:
     doc = window.doc
     if doc is None:
         return []
+    paths = getattr(window, "paths", None)
+    box = getattr(paths, "process_map", None)
+    if box is not None and box.on.isChecked() and paths.out is not None:
+        return box.legend()  # the part painted by the process map
     sols = doc.get("results") or []
     shown = getattr(plan, "_shown", None)
     if plan is None or not shown or shown[0] >= len(sols):
