@@ -155,11 +155,16 @@ before. You review this plan first.
 - **Q1 (#14 gantry)**: when the gantry placement optimizer can't cover the part, should it
   *lengthen the gantry's X/Y axes to fit the part* (and report the length needed), or keep your
   axis lengths and only move where the gantry stands?
+  Answer: there should be an option to lengthen the gantry or rail. It should be a check box for adaptive length. If turned off it should find the rail/gantry position that reaches the most points to meet the planner requirements. If points are unreachable due to the length of the gantry/rail add feedback to notify the user that they were unreachable due to the length and to try adaptive length.
 - **Q2 (#9)**: which optimizer was selected (*Thorough/cost-based*?), and did the window close
   with no message?
+  Answer: I believe cost based. No message. 
 - **Q3 (#2)**: which graphics preset was the offline PC on? A phone photo of the distortion would
   help. *Assume default preset.*
+  Answer: It was just on the standard graphics. I can't provide a phot right now. But it made a bunch of triangular shaped displays coming out from the cube also kind of looked like wedges. 
 - **Q4 (#3)**: should lasso/brush select only points facing you (*yes*: not the points on the back
   of the part), or everything inside the loop?
+  Answer: yes and it should select the targets and not the surface the targets are on. 
 - **Q5 (#8)**: in the Viser version, was the connector a free spline (extend + bend + twist) and
   dragged with handles in 3D? *Assume yes; the sample tools default to the spline shape.*
+Answer: Yes, when performing the adaptive tool generator it would automatically adjust the shape of the adaptive spline. A radius was then configurable to set a collision radius that followed the spline. 
