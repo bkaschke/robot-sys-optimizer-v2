@@ -51,6 +51,7 @@ STUDY_INPUTS: tuple[str, ...] = (
     "system",
     "changer",
     "feedback",
+    "joint_pref",
 )  # a study depends on every item (finer dependencies later)
 
 
@@ -96,6 +97,10 @@ class Document:
         self._cache: dict[str, tuple[str, object]] = {}
 
     # --- items ------------------------------------------------------------------------------
+
+    def joint_pref_settings(self) -> tuple[tuple[str, str, str], ...]:
+        """The project's arm configuration preference as ``CheckSettings.config_pref``."""
+        return self.get("joint_pref").settings()
 
     def get(self, item: str):
         if item == "features":

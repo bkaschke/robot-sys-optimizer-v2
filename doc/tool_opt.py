@@ -83,6 +83,9 @@ def optimize_tool(
     )
     st.planner.zoning = False
     st.keep = keep
+    from doc.plan import _with_pref
+
+    st.check = _with_pref(doc, st.check)  # the project's arm configuration preference
     if keep is not None:
         st.loop = "fixed"
     st.planner.cycle = cycle_settings(doc)

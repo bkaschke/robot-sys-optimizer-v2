@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from doc.files import open_project
-from doc.paths import build_paths, why_not_paths
+from doc.paths import PathSettings, build_paths, why_not_paths
 from doc.plan import PlanRequest, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,9 +26,11 @@ def test_why_not_paths():
 def test_parity_with_v1(name):
     ref = V1[name]
     doc = open_project(ROOT / "examples" / name)
+    # v1 timed process moves time-optimally (constant surface speed came in the 2026-12-02 round)
+    doc.set("cycle", doc.get("cycle").model_copy(update={"constant_process": False}))
     sol, res = plan(doc, PlanRequest(preset="quick")).plans[0]
     assert len(sol.stations) == ref["stations"]
-    out = build_paths(doc, sol, res)
+    out = build_paths(doc, sol, res, PathSettings(shortcut=False))  # v1 had no shortcut pass
     n = len(out.plan.samples)
     assert n == pytest.approx(ref["samples"], rel=0.02)
     assert {k: v for k, v in out.plan.counts().items() if v} == ref["counts"]

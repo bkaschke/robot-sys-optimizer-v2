@@ -59,6 +59,11 @@ class ResultsPanel(QWidget):
         lay.addWidget(self.title)
         self.tabs = QTabWidget()
         self.summary = QLabel()
+        self.summary.setToolTip(
+            "Smoothness score (built paths): surface share moved at the process speed x share of the"
+            " cycle something moves x 0.9 per arm reconfiguration. Jerk is the 99th percentile over"
+            " the samples (finite differences)."
+        )
         self.summary.setWordWrap(True)
         self.summary.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.summary.setTextFormat(Qt.TextFormat.RichText)
@@ -117,7 +122,8 @@ class ResultsPanel(QWidget):
         cycle = out.cycle if out is not None else None
         s = rs.summary(doc, sol, res, cycle, "simulated" if out is not None else "")
         self.title.setText(f"<b>{sol.label or sol.key}</b>")
-        self.summary.setText(_summary_html(s))
+        motion = rs.smoothness(doc, out) if out is not None else None
+        self.summary.setText(_summary_html(s, motion))
         self._fill_stops(rs.stop_rows(doc, sol, res, rs.stop_times(out) if out is not None else None))
         self._rows = rs.point_rows(doc, sol, res)
         self._fill_points(self._rows)
@@ -238,7 +244,7 @@ class ResultsPanel(QWidget):
         return True
 
 
-def _summary_html(s) -> str:
+def _summary_html(s, motion: dict | None = None) -> str:
     rows = [
         ("Stops", f"{s.stops}"),
         ("Points reached", f"{s.reached} / {s.points} ({s.reach_pct:.1f} %)"),
@@ -257,6 +263,19 @@ def _summary_html(s) -> str:
         ]
     else:
         rows.append(("Cycle time", "build the paths to simulate it"))
+    if motion:  # review round 2026-12-02: how smoothly the built paths move
+        m = motion
+        rows += [
+            ("Smoothness score", f"{m['score']:.0f} / 100"),
+            ("&nbsp;&nbsp;Surface speed held", f"{m['surface_held_pct']:.0f} % ({m['surface_dips']} dips)"),
+            ("&nbsp;&nbsp;Arm reconfigurations", f"{m['reconfigurations']}"),
+            ("&nbsp;&nbsp;Time stopped", f"{m['stopped_s']:.1f} s"),
+            (
+                "&nbsp;&nbsp;Peak joint speed",
+                f"{m['peak_speed_deg_s']:.0f} °/s ({m['peak_speed_pct']:.0f} % of its limit)",
+            ),
+            ("&nbsp;&nbsp;Joint jerk (99th pct)", f"{m['peak_jerk_deg_s3']:.0f} °/s³"),
+        ]
     return (
         "<table cellspacing=4>"
         + "".join(f"<tr><td>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows)

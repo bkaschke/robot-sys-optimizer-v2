@@ -20,8 +20,10 @@ def test_unreached_colours():
     from doc.colors import PALETTE, REASON_COLORS, UNREACHED, unreached_color
 
     assert UNREACHED not in PALETTE and UNREACHED.lower() == "#ff00ff"
-    assert set(REASON_COLORS) == {"no_ik", "joint_limits", "singular", "collision"}
-    assert len(set(REASON_COLORS.values())) == 4 and not set(REASON_COLORS.values()) & set(PALETTE)
+    from core.feasibility import STAGES
+
+    assert set(REASON_COLORS) == set(STAGES)  # one colour per reason a point is unreached
+    assert len(set(REASON_COLORS.values())) == len(STAGES) and not set(REASON_COLORS.values()) & set(PALETTE)
     assert unreached_color("collision", False) == UNREACHED
     assert unreached_color("collision", True) == REASON_COLORS["collision"]
     assert unreached_color("", True) == UNREACHED

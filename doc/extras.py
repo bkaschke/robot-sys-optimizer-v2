@@ -58,6 +58,10 @@ class CycleSpeeds(_Item):
     carrier_acc: float = Field(default=0.5, gt=0)  # m/s^2
     lift_speed: float = Field(default=0.1, gt=0)  # m/s
     settle_s: float = Field(default=1.0, ge=0)  # per stop, before the arm starts
+    # review round 2026-12-02: blend radius of the exported programs (m; 0 = every move stops exactly)
+    blend_m: float = Field(default=0.005, ge=0, le=0.2)
+    # review round 2026-12-02: process moves at a constant surface speed (False: time-optimal)
+    constant_process: bool = True
 
 
 class BodyGeom(_Item):
@@ -79,10 +83,36 @@ class CollisionGeometry(_Item):
 class ViewState(_Item):
     """How the items are drawn (review round 2026-12-02), saved with the project; not a plan
     input. ``opacity``: drawn item -> factor on its normal opacity (0..1); ``frames``: "world",
-    "part", "robot" (base), "tool" (TCP) -> axis length (m) of its coordinate frame (absent: hidden)."""
+    "part", "robot" (base), "flange", "tool" (TCP) -> axis length (m) of its coordinate frame
+    (absent: hidden)."""
 
     opacity: dict[str, float] = Field(default_factory=dict)
     frames: dict[str, float] = Field(default_factory=dict)
+
+
+class ConfigRule(_Item):
+    """One arm configuration factor (the sign in the solver's label, e.g. ``E+``): ``any`` (free),
+    ``preferred`` (a cost: that branch wins when it is feasible) or ``required`` (a rule)."""
+
+    sign: Literal["+", "-"] = "+"
+    mode: Literal["any", "preferred", "required"] = "any"
+
+
+class JointPreference(_Item):
+    """Arm configuration preference of the project (review round 2026-12-02): shoulder (S), elbow
+    (E) and wrist (W) signs of the IK solver's configuration label. A plan input."""
+
+    shoulder: ConfigRule = ConfigRule()
+    elbow: ConfigRule = ConfigRule()
+    wrist: ConfigRule = ConfigRule()
+
+    def settings(self) -> tuple[tuple[str, str, str], ...]:
+        """(letter, sign, mode) of the factors that are not free: ``CheckSettings.config_pref``."""
+        return tuple(
+            (k, r.sign, r.mode)
+            for k, r in (("S", self.shoulder), ("E", self.elbow), ("W", self.wrist))
+            if r.mode != "any"
+        )
 
 
 EXTRAS: dict[str, type[_Item]] = {
@@ -92,5 +122,6 @@ EXTRAS: dict[str, type[_Item]] = {
     "cycle": CycleSpeeds,
     "collision": CollisionGeometry,
     "view": ViewState,
+    "joint_pref": JointPreference,
 }
-PLAN_INPUTS = ("changer", "feedback")  # extras a plan depends on
+PLAN_INPUTS = ("changer", "feedback", "joint_pref")  # extras a plan depends on

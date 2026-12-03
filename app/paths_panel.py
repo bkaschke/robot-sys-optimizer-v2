@@ -220,6 +220,13 @@ class PathsPanel(QWidget):
         self.adv_smooth.setChecked(True)
         f.addRow(self.adv_spin)
         f.addRow(self.adv_smooth)
+        self.adv_shortcut = QCheckBox("Shortcut chained joint moves")
+        self.adv_shortcut.setChecked(True)
+        self.adv_shortcut.setToolTip(
+            "Between two surface runs of a stop, straight joint moves replace detours wherever they\n"
+            "are collision-free (the tool still backs off and approaches along its axis)."
+        )
+        f.addRow(self.adv_shortcut)
         self.adv_order = QComboBox()
         self.adv_order.addItem("Pattern order", "pattern")
         self.adv_order.addItem("Shortest tour (GTSP)", "gtsp")
@@ -271,6 +278,7 @@ class PathsPanel(QWidget):
             s,
             spin_opt=self.adv_spin.isChecked(),
             smooth=self.adv_smooth.isChecked(),
+            shortcut=self.adv_shortcut.isChecked(),
             order=self.adv_order.currentData(),
             between=self.adv_between.currentData(),
             timing=self.adv_timing.currentData(),

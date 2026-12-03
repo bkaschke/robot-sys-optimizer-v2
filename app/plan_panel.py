@@ -143,6 +143,10 @@ class PlanPanel(QWidget):
         hl.addWidget(self._advanced_box(window))
         f.addRow(self.adv_holder)
         f.addRow(self._rules_box())
+        from app.joint_pref_box import JointPrefBox
+
+        self.joint_pref = JointPrefBox(window)  # the project's arm configuration preference
+        f.addRow(self.joint_pref)
         from app.tool_opt_panel import ToolOptPanel
 
         self.tool_opt = ToolOptPanel(window, self)
@@ -713,12 +717,15 @@ class PlanPanel(QWidget):
     def document_changed(self) -> None:
         """Another document: nothing of the shown plan stays in the view."""
         self._shown = None
+        self.joint_pref.refresh()
         self._overlays()
         self.show_base_map.setChecked(False)  # its scores belong to the old cell
         self.w.view.show_floor_map()
 
     def follow(self, item: str) -> None:
         """Keep the shown plan's colours, coverage and ghosts in step with a changed ``item``."""
+        if item == "joint_pref":
+            self.joint_pref.refresh()  # undo / redo
         if self._shown is None:
             return
         if item in ("targets", "results"):

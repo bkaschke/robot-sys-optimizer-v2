@@ -29,6 +29,8 @@ class PathSettings:
     pattern: str = "Zigzag"  # core.patterns.PATTERNS
     timing: str = "topp"  # core.cycle_time: "topp" (time-optimal) or "trapezoid"
     coordinated: bool = False  # core.coordinated: the rail / gantry moves while the arm works
+    # review round 2026-12-02: shortcut the chained joint moves of a stop (core.path_shortcut)
+    shortcut: bool = True
 
 
 @dataclass
@@ -147,6 +149,55 @@ def cycle_of(doc, plan, times: list | None = None, timing: str | None = None) ->
     return path_time(plan, cs, vlim, _slow(doc, plan), times)
 
 
+def _shortcut(checker, plan, poses) -> dict:
+    """core.path_shortcut on traced paths: each stop's collision test with its base set."""
+    from core.path_shortcut import shortcut_joint_moves
+    from core.paths import HOME_STEP
+
+    T0 = checker.T_world_base.copy()
+
+    def hit_at(k, tcp):
+        checker.set_base(plan.stations[k].T_world_base)  # also for fk_pose below
+        return lambda q: checker.scene.collides(q, tcp)
+
+    def fk_pose(q, tcp):
+        return (
+            np.linalg.inv(checker.T_base_part)
+            @ checker.robot.fk(np.asarray(q, float))
+            @ checker.T_flange_tcp[tcp]
+        )
+
+    try:
+        return shortcut_joint_moves(plan, hit_at, fk_pose, HOME_STEP)
+    finally:
+        checker.set_base(T0)
+
+
+def surface_speed(doc, out) -> dict:
+    """How well built paths hold the process speed (review round 2026-12-02): over all process
+    runs, ``held`` = share of the surface length moved at the speed (end ramps count as held),
+    ``dips`` = stretches slower (a joint could not follow, or a reduced-speed zone), ``min`` =
+    the lowest speed past the ramps (m/s)."""
+    from core.cycle_time import process_speed_profile, runs
+    from doc.cycle import cycle_settings
+
+    cs = cycle_settings(doc)
+    S, t = out.plan.samples, out.times
+    tot = held = 0.0
+    dips, low = 0, cs.process_speed
+    if len(t) != len(S):
+        return {"held": 1.0, "dips": 0, "min": low}
+    for kind, i0, i1 in runs(S):
+        if kind != "process":
+            continue
+        run = S[i0 : i1 + 1]
+        P = np.array([s.T_part_tcp[:3, 3] for s in run])
+        L = float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum())
+        pr = process_speed_profile(run, t[i0 : i1 + 1], cs)
+        tot, held, dips, low = tot + L, held + pr["held"] * L, dips + pr["dips"], min(low, pr["min"])
+    return {"held": held / tot if tot > 0 else 1.0, "dips": dips, "min": low}
+
+
 def _score(plan, cycle: dict) -> tuple:
     bad = sum(v for k, v in plan.counts().items() if k != "reconfigure")
     return (bad, round(float(cycle["total"]), 3))
@@ -218,6 +269,8 @@ def build_paths(doc, sol, results, settings: PathSettings | None = None, progres
     )
 
     def checked(p):
+        if settings.shortcut and settings.between != "home":  # "via home" is asked for: keep it
+            _shortcut(checker, p, poses)
         if settings.motion_check:
             say(1.0)
             check_moves(checker, p, cancelled=cancelled)

@@ -12,12 +12,14 @@ UNREACHED = "#ff00ff"  # magenta: no stop reaches it (user, 2026-12-02: grey did
 REASON_COLORS = {  # Advanced mode: why (core.feasibility.STAGES, the first check none passed)
     "no_ik": "#ff00ff",  # out of reach: magenta
     "joint_limits": "#ff7a00",  # orange
+    "config": "#ffd400",  # yellow: only arm configurations the project rules out
     "singular": "#00e5ff",  # cyan
     "collision": "#ff1a1a",  # red
 }
 REASON_LABELS = {
     "no_ik": "out of reach",
     "joint_limits": "joint limit",
+    "config": "arm configuration not allowed",
     "singular": "singularity",
     "collision": "collision",
 }

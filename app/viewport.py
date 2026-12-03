@@ -282,6 +282,8 @@ class Viewport(QWidget):
             return np.asarray(doc.T_world_part(), float) if doc.project.part is not None else None
         if name == "robot":
             return np.asarray(self.T_base(), float) if doc.robot_model() is not None else None
+        if name == "flange":
+            return self._T_world_flange
         if name == "tool":
             if self._T_world_flange is None:
                 return None

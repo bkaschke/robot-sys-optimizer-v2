@@ -29,7 +29,7 @@ from core.schema import TargetGroup
 from core.tool import ToolModel
 from core.transforms import make_T
 
-STAGES = ("no_ik", "joint_limits", "singular", "collision")
+STAGES = ("no_ik", "joint_limits", "config", "singular", "collision")
 MARGINAL_CLEARANCE = 0.005  # m above the clearance margin
 SPIN_STEP_DEG = 30.0
 TILT_AZIMUTHS = 6
@@ -42,6 +42,10 @@ class CheckSettings:
     # v7 round 2 (T15, rules-only planner): arm poses with |det J| below this are skipped
     # (stage "singular"); 0 = off, as in cost mode
     min_manip: float = 0.0
+    # review round 2026-12-02: arm configuration preference, (letter, sign, mode) per factor of the
+    # solver's configuration label (S / E / W): "required" drops other branches (stage "config"),
+    # "preferred" ranks matching branches first
+    config_pref: tuple = ()
 
 
 @dataclass
@@ -288,9 +292,14 @@ class FeasibilityChecker:
             if not cands:
                 continue
             stage[0] = max(stage[0], 2)
+            Q = np.array(cands)
+            miss = self._pref_misses(Q)
+            if miss is None:
+                continue
+            Q, miss = miss
+            stage[0] = max(stage[0], 3)
             # rank the branches first (cheap), then check collision lazily in that order
             offset = self.T_flange_tcp[tcp][:3, 3]
-            Q = np.array(cands)
             if hasattr(self.ik, "manipulability"):  # |det J| from the solver (any TCP offset)
                 mus = np.asarray(self.ik.manipulability(Q), float)
             else:
@@ -300,10 +309,14 @@ class FeasibilityChecker:
                 ok = mus >= self.settings.min_manip
                 if not ok.any():
                     continue
-                Q, mus, lms = Q[ok], mus[ok], lms[ok]
-            stage[0] = max(stage[0], 3)
-            # ties (mirror branches at equal quality) go to the lower branch index, not float noise
-            for b in sorted(range(len(Q)), key=lambda b: (-round(float(mus[b] + 0.1 * lms[b]), 9), b)):
+                Q, mus, lms, miss = Q[ok], mus[ok], lms[ok], miss[ok]
+            stage[0] = max(stage[0], 4)
+            # preferred configuration first; ties (mirror branches at equal quality) go to the lower
+            # branch index, not float noise
+            order = sorted(
+                range(len(Q)), key=lambda b: (int(miss[b]), -round(float(mus[b] + 0.1 * lms[b]), 9), b)
+            )
+            for b in order:
                 q, mu, lm = Q[b], float(mus[b]), float(lms[b])
                 if skip is not None and skip(q):
                     continue
@@ -327,6 +340,38 @@ class FeasibilityChecker:
                 )
                 if not all_branches:
                     break
+
+    def _pref_misses(self, Q: np.ndarray):
+        """Branches ``Q`` without those a required factor rules out, and per branch the number of
+        preferred factors it misses; None when none is left."""
+        pref = self.settings.config_pref
+        if not pref:
+            return Q, np.zeros(len(Q), int)
+        from core.configs import config_label
+
+        labels = [config_label(self.ik, q) for q in Q]
+
+        def sign(lab: str, k: str):
+            i = lab.find(k)
+            return lab[i + 1] if 0 <= i < len(lab) - 1 else None
+
+        keep, miss = [], []
+        for lab in labels:
+            ok, m = True, 0
+            for k, s, mode in pref:
+                have = sign(lab, k)
+                if have is None or have == s:
+                    continue
+                if mode == "required":
+                    ok = False
+                    break
+                m += 1
+            keep.append(ok)
+            miss.append(m)
+        keep = np.array(keep, bool)
+        if not keep.any():
+            return None
+        return Q[keep], np.array(miss, int)[keep]
 
     def check_all(
         self,

@@ -70,3 +70,12 @@ def test_speeds_form(win):
     assert win.undo_stack.count() == n + 1
     assert rs.set_speed("joint_speed", 30.0)
     assert win.doc.get("cycle").joint_speed == pytest.approx(np.radians(30.0))
+
+
+def test_constant_surface_speed_switch(win):
+    rs = win.setup.robot_settings
+    assert rs.constant.isChecked()
+    rs.constant.setChecked(False)
+    assert win.doc.get("cycle").constant_process is False
+    win.undo_stack.undo()
+    assert win.doc.get("cycle").constant_process is True and rs.constant.isChecked()

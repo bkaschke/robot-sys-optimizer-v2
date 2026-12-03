@@ -39,6 +39,11 @@ def view_actions(window, item_id: str) -> list[QAction]:
             a = QAction("Frame size...", window)
             a.triggered.connect(lambda: _ask_frame(window, name))
             out.append(a)
+    if item_id == "tool":  # the robot's flange (tool0) as well as the TCP
+        on = "flange" in st.frames
+        a = QAction("Hide flange frame" if on else "Show flange frame", window)
+        a.triggered.connect(lambda: window.set_frame("flange", None if on else DEFAULT_FRAME_M))
+        out.append(a)
     return out
 
 
