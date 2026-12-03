@@ -10,6 +10,10 @@ walkthrough* highlights the next thing to do.
 
 ## Start
 
+- **Quick quote or Engineering**: the start page asks first. *Quick quote* (for sales and
+  application engineers) shows only the Quote steps, the 3D view and the Results summary;
+  *Engineering* shows every panel. *Open in engineering mode* (top of the Quote panel) or View ▸
+  *Quick quote mode* switches in place, with the project as it is. The choice is remembered.
 - **Open an example** from the start page (or File ▸ Open example). Examples open read-only:
   *Save* makes a copy in a folder you choose.
 - **New project**: File ▸ New project, then follow the Quote steps.
@@ -20,8 +24,8 @@ walkthrough* highlights the next thing to do.
   window that stays open and follows the items you pick) and *Show* / *Hide*; for a drawn item also
   *Opacity...*, and for the part, the robot (base) and the tool (TCP) *Show coordinate frame* and
   *Frame size...* (red x, green y, blue z; the tool's frame follows the robot; the tool row also
-  shows the robot's flange frame). The part frame is also every stop's user frame in the programs. View ▸ *World
-  coordinate frame* shows the world's. These view settings are saved with the project.
+  shows the robot's flange frame). The part frame is also every stop's user frame in the
+  programs. View ▸ *World coordinate frame* shows the world's. These view settings are saved with the project.
 - **Moving things**: select the part or a stay-out / speed zone (under *Stay-out zones*) in the
   model tree and drag the handle in the view: an arrow moves it along that world axis, a ring
   turns it. Moves snap to 10 mm / 5° (View ▸ *Snap moves* switches it); each drag is one undo
@@ -196,6 +200,14 @@ These panels are for placing and comparing by hand:
   (the stops' colours); red ticks are issues, yellow ones planned configuration changes; click it
   to jump there. Robot links, the tool or the carriage turn red at a
   sample that collides, and the bar names what touches what.
+- **Process map** (Paths panel): *Paint the part* colours the part as the tool's footprint passes
+  while the paths play, by *Passes* (how often each spot is passed over; 4+ in red) or *Dwell
+  time*; at the end of the cycle it is the whole heat map, and the colour key says what the colours
+  mean. *Footprint on the tool* draws it at the TCP. *Footprint...* sets it: from the tool's
+  process (sander / grinder disc, scanner field of view, spray plume) or a chosen shape; the disc's
+  diameter, the field of view's width (tool x) × depth (tool y), and for a spray gun the plume
+  table (stand-off → spray width, add or remove rows) and the gun's stand-off. Visual only: it
+  does not change plans or paths; saved with the project.
 - **Motion**: process moves run at a **constant surface speed** (the process speed, ramping up and
   down only at a run's ends, slower only where a joint cannot follow; Robot settings ▸ Speeds ▸
   *Constant surface speed*, off = as fast as the limits allow, slowing at corners). Moves to,
