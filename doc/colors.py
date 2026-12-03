@@ -8,7 +8,24 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 PALETTE = ("#0090ff", "#e5484d", "#30a46c", "#8e4ec6", "#12a594", "#d6409f", "#ffc53d", "#3e63dd")
-UNREACHED = "#8b8d98"
+UNREACHED = "#ff00ff"  # magenta: no stop reaches it (user, 2026-12-02: grey did not stand out)
+REASON_COLORS = {  # Advanced mode: why (core.feasibility.STAGES, the first check none passed)
+    "no_ik": "#ff00ff",  # out of reach: magenta
+    "joint_limits": "#ff7a00",  # orange
+    "singular": "#00e5ff",  # cyan
+    "collision": "#ff1a1a",  # red
+}
+REASON_LABELS = {
+    "no_ik": "out of reach",
+    "joint_limits": "joint limit",
+    "singular": "singularity",
+    "collision": "collision",
+}
+
+
+def unreached_color(reason: str, by_reason: bool) -> str:
+    """The colour of an unreached point: magenta, or by ``reason`` when ``by_reason``."""
+    return REASON_COLORS.get(reason, UNREACHED) if by_reason else UNREACHED
 
 
 def stop_points(sol, P_by_id: dict[int, np.ndarray]) -> list[np.ndarray]:

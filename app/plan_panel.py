@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.undo import QtCommand
-from doc.colors import UNREACHED, station_colors
+from doc.colors import station_colors, unreached_color
 from doc.commands import SetItem, SetItems
 from doc.plan import LABELS, PRESETS, PlanRequest, edge_check, why_not
 from doc.plan_fixed import current_z, plan_with_z, z_values
@@ -601,7 +601,11 @@ class PlanPanel(QWidget):
         P_by_id = {p.id: np.array(p.p, float) for p in pts}
         spacing = spacing_of(np.array(list(P_by_id.values()))) if len(P_by_id) > 1 else 0.05
         colors = station_colors(sol, P_by_id, spacing)
-        by_id = {p.id: UNREACHED for p in pts}
+        res = self.point_results.get(sol.key) or {}
+        adv = bool(getattr(self.w, "advanced", False))
+        by_id = {
+            p.id: unreached_color(getattr(res.get(p.id), "reason", "") or "", adv) for p in pts
+        }  # unreached: magenta, or by reason in Advanced mode
         for pid, s in sol.assignment.items():
             if 0 <= s < len(colors):
                 by_id[int(pid)] = colors[s]

@@ -47,6 +47,23 @@ def load_settings() -> tuple[str, GraphicsSettings]:
     return "Custom", GraphicsSettings(**fields)
 
 
+TARGET_KEY = "view/target_scale"
+
+
+def load_target_scale() -> float:
+    """Target marker size factor last saved by this user (1 = the default size)."""
+    try:
+        return max(0.1, min(10.0, float(store().value(TARGET_KEY, 1.0))))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def save_target_scale(scale: float) -> None:
+    s = store()
+    s.setValue(TARGET_KEY, float(scale))
+    s.sync()
+
+
 def save_settings(name: str, gs: GraphicsSettings) -> None:
     s = store()
     s.setValue("graphics/preset", name)

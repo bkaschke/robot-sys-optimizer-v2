@@ -154,6 +154,9 @@ class MainWindow(QMainWindow):
         self._menus()
         name, gs = load_settings()
         self.view.apply_graphics(gs)
+        from app.graphics import load_target_scale
+
+        self.view.target_scale = load_target_scale()
         self._mark_preset(name)
         from app.theme import saved_dark
 

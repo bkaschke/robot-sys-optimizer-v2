@@ -52,6 +52,7 @@ class Viewport(QWidget):
         self.doc = None
         self.actors: dict[str, list] = {k: [] for k in DRAWN}
         self.isolated = False  # the project's items hidden (Builder workspace)
+        self.target_scale = 1.0  # target marker size factor (View > Graphics > Settings)
         self._edges_actor = None  # feature edges of the part (graphics settings)
         self.visible: dict[str, bool] = dict.fromkeys(DRAWN, True)
         self.graphics: GraphicsSettings = PRESETS["Balanced"]
@@ -554,6 +555,8 @@ class Viewport(QWidget):
         size = 0.02
         if doc.project.part is not None:
             size = max(0.01, 0.012 * float(np.linalg.norm(doc.part_mesh().extents)))
+        size *= self.target_scale
+        self.target_size_m = size  # the drawn marker size (m)
         colors = self.target_colors
         if not colors:
             cones = self._cones(P, N, size)
@@ -564,6 +567,12 @@ class Viewport(QWidget):
         for c in dict.fromkeys(col.tolist()):  # one actor per colour (a plan's stops)
             m = col == c
             self._add("targets", self._cones(P[m], N[m], size), doc.T_world_part(), color=c, pickable=False)
+
+    def set_target_scale(self, scale: float) -> None:
+        """Target markers ``scale`` times their default size (the default follows the part's size)."""
+        self.target_scale = float(scale)
+        self._draw("targets")
+        self.plotter.render()
 
     def set_target_colors(self, colors: dict[int, str] | None) -> None:
         """Colour targets by point id (a plan's stations); None: the plain target colour."""
