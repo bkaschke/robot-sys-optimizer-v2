@@ -142,9 +142,17 @@ def collision_config(doc):
     return current().replace(geom=geom)
 
 
+def _with_pref(doc, check):
+    """``check`` (or the default settings) with the project's arm configuration preference."""
+    import dataclasses
+
+    from core.feasibility import CheckSettings
+
+    return dataclasses.replace(check or CheckSettings(), config_pref=doc.joint_pref_settings())
+
+
 def build_checker(doc, robot, site_obj, workers: int = 1, say=None, check=None):
     """The exact checker (part, carrier bodies, stay-out zones); a check pool when workers > 1."""
-    from core.feasibility import CheckSettings
     from core.stayout import scene_entries
     from opt.parallel import CheckerSpec, pool_for
 
@@ -159,7 +167,7 @@ def build_checker(doc, robot, site_obj, workers: int = 1, say=None, check=None):
         wb,
         scene_entries(obstacles(doc)),
         collision=collision_config(doc),
-        check=check or CheckSettings(),
+        check=_with_pref(doc, check),
     )
     checker = cs.build()
     if workers > 1:

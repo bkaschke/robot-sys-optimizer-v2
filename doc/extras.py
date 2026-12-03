@@ -85,6 +85,31 @@ class ViewState(_Item):
     frames: dict[str, float] = Field(default_factory=dict)
 
 
+class ConfigRule(_Item):
+    """One arm configuration factor (the sign in the solver's label, e.g. ``E+``): ``any`` (free),
+    ``preferred`` (a cost: that branch wins when it is feasible) or ``required`` (a rule)."""
+
+    sign: Literal["+", "-"] = "+"
+    mode: Literal["any", "preferred", "required"] = "any"
+
+
+class JointPreference(_Item):
+    """Arm configuration preference of the project (review round 2026-12-02): shoulder (S), elbow
+    (E) and wrist (W) signs of the IK solver's configuration label. A plan input."""
+
+    shoulder: ConfigRule = ConfigRule()
+    elbow: ConfigRule = ConfigRule()
+    wrist: ConfigRule = ConfigRule()
+
+    def settings(self) -> tuple[tuple[str, str, str], ...]:
+        """(letter, sign, mode) of the factors that are not free: ``CheckSettings.config_pref``."""
+        return tuple(
+            (k, r.sign, r.mode)
+            for k, r in (("S", self.shoulder), ("E", self.elbow), ("W", self.wrist))
+            if r.mode != "any"
+        )
+
+
 EXTRAS: dict[str, type[_Item]] = {
     "changer": ChangerSettings,
     "feedback": Feedback,
@@ -92,5 +117,6 @@ EXTRAS: dict[str, type[_Item]] = {
     "cycle": CycleSpeeds,
     "collision": CollisionGeometry,
     "view": ViewState,
+    "joint_pref": JointPreference,
 }
-PLAN_INPUTS = ("changer", "feedback")  # extras a plan depends on
+PLAN_INPUTS = ("changer", "feedback", "joint_pref")  # extras a plan depends on
