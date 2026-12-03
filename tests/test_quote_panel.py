@@ -33,8 +33,26 @@ def test_example_to_report(win, tmp_path):
     assert q.run(block=True)
     out = q.export(tmp_path)
     assert out is not None and out.is_file()
-    assert all(s.done for s in q.states().values())
+    assert all(s.done for s in q.states().values() if not s.optional)
     assert "✓" in q.rows["report"][0].text()
+
+
+def test_metrics_and_paths_step(win, tmp_path):
+    """Review round 2026-12-02: the quote's numbers after a plan; Paths (default settings) gives a
+    simulated cycle time, said so in the panel and the report."""
+    assert win.open_folder(ROOT / "examples" / "rail_long_part")
+    q = win.quote
+    assert not q.metrics.isVisibleTo(win)
+    assert q.run(block=True)
+    assert q.metrics.isVisibleTo(win)
+    text = q.metrics.text()
+    assert "Stops" in text and "%" in text and "estimated" in text.lower()
+    assert q.build_paths(block=True)
+    assert "simulated" in q.metrics.text()
+    assert "✓" in q.rows["paths"][0].text()
+    out = q.export(tmp_path)
+    html = (tmp_path / "report.html").read_text(encoding="utf-8")
+    assert out is not None and "simulated" in html
 
 
 def test_step_surfaces_then_equipment_missing(win):

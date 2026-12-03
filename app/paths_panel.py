@@ -245,7 +245,8 @@ class PathsPanel(QWidget):
 
     # --- build ----------------------------------------------------------------------------------
 
-    def build(self, block: bool = False) -> bool:
+    def build(self, block: bool = False, settings=None) -> bool:
+        """Build the selected plan's paths; ``settings``: PathSettings (None: the panel's)."""
         doc = self.doc
         if doc is None:
             self.w.say("Open a project first.")
@@ -256,7 +257,7 @@ class PathsPanel(QWidget):
             self.w.say(reason)
             self.status.setText(reason)
             return False
-        settings = self.settings()
+        settings = settings if settings is not None else self.settings()
         part = self.doc_for(sol)
         self._pending = (part, targets_key(doc))
 
@@ -338,6 +339,7 @@ class PathsPanel(QWidget):
         self.w.plan._overlays()  # coverage follows the tool path now
         if getattr(self.w, "results", None) is not None:
             self.w.results.refresh()  # simulated cycle time and joint plots
+        self.w.quote.refresh()  # the Quote's Paths step and cycle time
         self.slider.blockSignals(True)
         self.slider.setRange(0, len(out.plan.samples) - 1)
         self.slider.setValue(0)
