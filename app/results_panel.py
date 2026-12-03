@@ -101,6 +101,13 @@ class ResultsPanel(QWidget):
 
     # --- following the plan -----------------------------------------------------------------
 
+    def set_summary_only(self, on: bool) -> None:
+        """Quote mode: only the Summary tab."""
+        for i in range(1, self.tabs.count()):
+            self.tabs.setTabVisible(i, not on)
+        if on:
+            self.tabs.setCurrentIndex(0)
+
     def refresh(self) -> None:
         """Show the plan selected in the Plan list (the first if none), with its built paths."""
         doc = self.w.doc

@@ -22,6 +22,11 @@ from app.graphics import store
 KEY = "start/show"
 
 
+def last_mode() -> str:
+    """The layout chosen last time: "quote" or "engineering"."""
+    return "quote" if str(store().value("ui/mode", "engineering")) == "quote" else "engineering"
+
+
 def show_at_start() -> bool:
     return str(store().value(KEY, True)).lower() in ("true", "1")
 
@@ -56,6 +61,15 @@ class StartPage(QDialog):
         )
         head.setWordWrap(True)
         lay.addWidget(head)
+        from PySide6.QtWidgets import QButtonGroup, QRadioButton
+
+        self.quote_btn = QRadioButton("Quick quote: the steps to a quote (part, robot, plan, paths, report)")
+        self.eng_btn = QRadioButton("Engineering: every panel and setting")
+        grp = QButtonGroup(self)
+        for b in (self.quote_btn, self.eng_btn):
+            grp.addButton(b)
+            lay.addWidget(b)
+        (self.quote_btn if last_mode() == "quote" else self.eng_btn).setChecked(True)
         folder = Path(examples_dir) if examples_dir is not None else EXAMPLES
         found = (
             sorted(p for p in folder.iterdir() if (p / "project.json").is_file()) if folder.is_dir() else []
@@ -96,16 +110,26 @@ class StartPage(QDialog):
             return False
         ok = self.w.open_folder(it.data(Qt.ItemDataRole.UserRole))
         if ok:
+            self._apply_mode()
             self.accept()
         return ok
+
+    def mode(self) -> str:
+        return "quote" if self.quote_btn.isChecked() else "engineering"
+
+    def _apply_mode(self) -> None:
+        if hasattr(self.w, "set_mode"):
+            self.w.set_mode(self.mode())
 
     def new_project(self) -> bool:
         ok = self.w.new_document()
         if ok:
+            self._apply_mode()
             self.accept()
         return ok
 
     def _open(self) -> None:
         self.w.open_dialog()
         if self.w.doc is not None and self.w.doc.folder is not None:
+            self._apply_mode()
             self.accept()

@@ -41,6 +41,13 @@ class QuotePanel(QWidget):
         self.reported = False
         self.rows: dict[str, tuple[QLabel, QLabel]] = {}
         lay = QVBoxLayout(self)
+        from PySide6.QtWidgets import QPushButton as _Btn
+
+        self.engineering_btn = _Btn("Open in engineering mode")  # shown in Quick quote mode
+        self.engineering_btn.setToolTip("Every panel and setting, with this project as it is.")
+        self.engineering_btn.clicked.connect(lambda: self.w.set_mode("engineering"))
+        self.engineering_btn.setVisible(False)
+        lay.addWidget(self.engineering_btn)
         intro = QLabel("Work down the steps. Each one says what it still needs.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
