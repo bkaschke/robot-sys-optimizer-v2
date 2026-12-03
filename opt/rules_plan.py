@@ -59,6 +59,11 @@ def rule_counts(sol: Solution, results: dict) -> dict[int, int]:
     return out
 
 
+def only(counts: dict[int, int], rules: set | None) -> dict[int, int]:
+    """``counts`` of the rules in use (None: all)."""
+    return counts if rules is None else {r: n for r, n in counts.items() if r in rules}
+
+
 def rule_texts(counts: dict[int, int], k: int) -> list[str]:
     what = {
         1: "point(s) unreached",
@@ -87,7 +92,10 @@ def plan_rules(
     patience: int = 2,
     cancelled: Callable[[], bool] | None = None,
     say: Callable[[str], None] | None = None,
+    rules: set | None = None,
 ) -> RulesResult:
+    """``rules``: the rule numbers that must hold (None: all of RULES); a plan breaking only
+    rules outside it passes."""
     say = say or (lambda msg: None)
     tried: list = []
 
@@ -100,7 +108,7 @@ def plan_rules(
         return out
 
     def passes(p) -> bool:
-        return p is not None and not rule_counts(*p)
+        return p is not None and not only(rule_counts(*p), rules)
 
     def key(p) -> tuple:  # among passing plans
         return (
@@ -156,7 +164,7 @@ def plan_rules(
         return RulesResult(None, False, tried)
 
     def broken(p) -> tuple:
-        c = rule_counts(*p)
+        c = only(rule_counts(*p), rules)
         return (len(c), sum(c.values()), len(p[0].stations))
 
     closest = min(tried, key=broken)

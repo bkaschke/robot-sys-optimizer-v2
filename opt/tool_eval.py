@@ -135,6 +135,20 @@ class _Evaluator:
             return False, *min(out, key=lambda sr: (len(sr[0].unreached), sr[0].cost))
         return False, None, {}
 
+    def ensure_manip(self, v: ExtensionValues, cancelled=None) -> None:
+        """The robot's best manipulability from the reachability map (the cost's manipulability
+        term), for evaluations that never plan (stops kept)."""
+        if getattr(self, "_manip_set", False):
+            return
+        from opt.reachability import map_for_tcps
+
+        pose = self.ee.extension.type in ("pose", "bent2")
+        self.tool(self.snap(v))
+        tcps = [c.name for c in self.ee.tcps]
+        rmap = map_for_tcps(self.robot, self.tm, tcps, cancelled=cancelled, any_offset=pose)
+        self.max_manip = rmap.max_manip
+        self._manip_set = True
+
     def snap(self, v: ExtensionValues) -> ExtensionValues:
         """v8 T17: bend angles on the chosen step (inside their ranges)."""
         if not self.st.bend_step:

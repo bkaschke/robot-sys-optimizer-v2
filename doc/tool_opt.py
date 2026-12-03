@@ -20,6 +20,7 @@ class ToolOptRequest:
     loop: str = "fixed"  # opt.methods "tool_loop"
     max_stations: int | None = None  # None: the project's optimizer.max_stations
     workers: int = 1
+    keep_stops: bool = False  # tool only: the stops of a plan stay (``keep`` of optimize_tool)
 
 
 def why_not_tool_opt(doc) -> str | None:
@@ -49,8 +50,11 @@ def optimize_tool(
     req: ToolOptRequest | None = None,
     progress: Callable[[str, float], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    keep=None,
 ):
-    """opt.tool_geometry.GeometryResult for the document's cell (designs best first)."""
+    """opt.tool_geometry.GeometryResult for the document's cell (designs best first).
+    ``keep``: a plan (Solution) whose stops stay where they are, only the tool changes (tool
+    only); None: the stops are planned with the tool (tool and stops together)."""
     from core.provenance import stamp
     from core.robot import Robot
     from core.speed_zones import speed_zones
@@ -65,6 +69,8 @@ def optimize_tool(
     if reason:
         raise ValueError(reason)
     req = req or ToolOptRequest()
+    if req.keep_stops and keep is None:
+        raise ValueError("Tool only keeps the stops of a plan: run a plan first.")
     st = GeometrySettings(
         L_tol=req.L_tol_mm / 1000,
         coarse_samples=int(req.coarse_samples),
@@ -76,6 +82,9 @@ def optimize_tool(
         workers=int(req.workers),
     )
     st.planner.zoning = False
+    st.keep = keep
+    if keep is not None:
+        st.loop = "fixed"
     st.planner.cycle = cycle_settings(doc)
     st.planner.speed_zones = tuple(speed_zones(doc.get("stayouts"), doc.resolve))
     ee = doc.get("tool")

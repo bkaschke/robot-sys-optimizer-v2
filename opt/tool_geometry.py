@@ -48,6 +48,9 @@ class GeometrySettings:
     # v14 #5: the exact check's joint margin / clearance (Optimize -> Check); None = the defaults
     check: object = None  # core.feasibility.CheckSettings
     workers: int = 1  # v14 #22: check processes for the exact checks of each evaluation (1 = serial)
+    # user, 2026-12-02: a Solution whose stops stay where they are (tool only); None = the stops
+    # are planned with the tool (tool and stops together)
+    keep: object = None
 
 
 @dataclass
@@ -209,6 +212,10 @@ def _optimize_tool(
         other.cancelled, other.obstacles, other.seen, other.family = cancelled, list(f.obstacles), [], []
         ev.family.append(other)
     x = ee.extension
+    if st.keep is not None and x.type == "pose":
+        raise ValueError(
+            "a head-pose tool re-plans the stops for every candidate: use 'tool and stops together'"
+        )
     if x.type == "pose":  # v2: head pose x y z rx ry rz, best overall cost (opt.tool_pose)
         from opt.tool_pose import POSE_KEYS, optimize_pose, pose_label
 
@@ -233,7 +240,13 @@ def _optimize_tool(
 
     def at(L: float):
         if L not in found:
-            ok, sol, res = ev.plan(base_v.model_copy(update={"L": float(L)}), cancelled)
+            v = base_v.model_copy(update={"L": float(L)})
+            if st.keep is not None:  # tool only: the kept stops, nothing re-planned
+                ev.ensure_manip(v, cancelled)
+                _c, sol, res = ev.cost_at_stations(v, st.keep)
+                ok = not sol.unreached
+            else:
+                ok, sol, res = ev.plan(v, cancelled)
             found[L] = (ok, sol, res)
             reached = n - len(sol.unreached) if sol else 0
             samples.append(
@@ -270,6 +283,8 @@ def _optimize_tool(
         samples.sort(key=lambda s: s.L)
         best = max(samples, key=lambda s: s.reached) if samples else None
         msg = "no tool length in range reaches every target"
+        if st.keep is not None:
+            msg += f" from the plan's {len(st.keep.stations)} stop(s)"
         if cancelled is not None and cancelled():
             msg = "cancelled before a tool length reached every target"
         if best:
@@ -319,7 +334,7 @@ def _optimize_tool(
             _shape_search(ev, st, v_start, sol, active, values, say, best)
         except CancelledError:  # keep the best shape found so far
             pass
-        if st.loop == "alternate":  # v8 T13: re-plan the stations for the new shape, and again
+        if st.loop == "alternate" and st.keep is None:  # v8 T13: re-plan the stations, and again
             from opt.tool_alternate import alternate
 
             def values_for(v):
@@ -341,6 +356,8 @@ def _optimize_tool(
     stopped = cancelled is not None and cancelled()
     say("cancelled" if stopped else "done", 1.0)
     msg = f"minimal L = {L_min * 1000:.1f} mm" + (" (cancelled: best found so far)" if stopped else "")
+    if st.keep is not None:
+        msg = f"keeping the plan's {len(st.keep.stations)} stop(s): {msg}"
     others = [(base_v.model_copy(update={"L": L}), f[1], f[2], f[0]) for L, f in found.items() if L != L_min]
     best = Design(v_best, sol, res, True)
     designs = [best, *[d for d in top_designs(others, L_label) if d.solution.label != sol.label]][

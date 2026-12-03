@@ -89,3 +89,25 @@ def test_plan_panel_tool_opt(qtbot, monkeypatch):
     finally:
         w.undo_stack.setClean()
         w.close()
+
+
+def test_tool_only_keeps_the_stops():
+    """User, 2026-12-02: optimize the tool without moving the stops (the chosen plan's)."""
+    from doc.plan import PlanRequest, plan
+    from doc.tool_opt import ToolOptRequest, optimize_tool
+
+    d = _doc()
+    sol, _ = plan(d, PlanRequest(preset="quick")).plans[0]
+    r = optimize_tool(d, ToolOptRequest(L_tol_mm=20, coarse_samples=4, shape_evals=4), keep=sol)
+    assert r.designs
+    for des in r.designs:
+        got = [dict(s.carrier) for s in des.solution.stations]
+        assert got == [dict(s.carrier) for s in sol.stations]
+    assert "keeping" in r.message
+
+
+def test_tool_only_needs_a_plan():
+    from doc.tool_opt import ToolOptRequest, optimize_tool
+
+    with pytest.raises(ValueError, match="plan"):
+        optimize_tool(_doc(), ToolOptRequest(keep_stops=True))

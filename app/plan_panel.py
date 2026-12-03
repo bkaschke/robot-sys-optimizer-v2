@@ -81,6 +81,23 @@ def changer_job(doc, req, progress, cancelled):
     return out
 
 
+TOOL_METHODS = {
+    "tool_keep": "Tool design: tool only (keep the plan's stops)",
+    "tool_joint": "Tool design: tool and stops together",
+}
+COST_BASED = ("quick", "thorough", "tool_keep", "tool_joint")  # the methods the costs steer
+TIPS = {
+    "quick": "Cost based without refinement: the cheapest cover of the targets, fast.",
+    "thorough": "Cost based: the stops refined and grouped into arm-configuration zones for the "
+    "lowest overall cost (the Costs below).",
+    "rules": "No costs: the fewest stops (or arm-configuration groups) that meet the rules ticked below.",
+    "check": "Checks the targets from where the robot base is now; nothing is moved.",
+    "tool_keep": "Changes only the tool's shape (within Setup ▸ Tool shape) for the stops of the "
+    "plan chosen in the list below; the stops stay where they are.",
+    "tool_joint": "Changes the tool's shape and plans the stops with it, for the lowest overall cost.",
+}
+
+
 class PlanPanel(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -91,11 +108,16 @@ class PlanPanel(QWidget):
         lay = QVBoxLayout(self)
         g = QGroupBox("Planner")
         f = QFormLayout(g)
-        self.preset = QComboBox()
+        self.preset = QComboBox()  # the optimizer (station planners and tool design)
         for p in PRESETS:
             self.preset.addItem(LABELS[p], p)
+        for k, label in TOOL_METHODS.items():
+            self.preset.addItem(label, k)
+        for i in range(self.preset.count()):
+            self.preset.setItemData(i, TIPS[self.preset.itemData(i)], 3)  # tooltip role
         self.preset.setCurrentIndex(self.preset.findData("thorough"))
-        f.addRow("Preset", self.preset)
+        self.preset.currentIndexChanged.connect(lambda _i: self._method_changed())
+        f.addRow("Optimizer", self.preset)
         self.max_stations = QSpinBox()
         self.max_stations.setRange(1, 40)
         self.max_stations.setValue(4)
@@ -107,7 +129,17 @@ class PlanPanel(QWidget):
         self.z_note = QLabel()
         self.z_note.setWordWrap(True)
         f.addRow(self.z_note)
-        f.addRow(self._advanced_box(window))
+        self.adv_holder = QWidget()  # shown for the cost-based station planners
+        hl = QVBoxLayout(self.adv_holder)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self._advanced_box(window))
+        f.addRow(self.adv_holder)
+        f.addRow(self._rules_box())
+        from app.tool_opt_panel import ToolOptPanel
+
+        self.tool_opt = ToolOptPanel(window, self)
+        self.tool_opt.btn.setVisible(False)  # the Plan button runs it
+        f.addRow(self.tool_opt)
         row = QHBoxLayout()
         self.run_btn = QPushButton("Plan")
         self.run_btn.clicked.connect(lambda: self.run())
@@ -181,10 +213,6 @@ class PlanPanel(QWidget):
         self.frames = FrameSearch(window, self)
         self.frame_btn, self.frame_table = self.frames.btn, self.frames.table
         lay.addWidget(self.frames)
-        from app.tool_opt_panel import ToolOptPanel
-
-        self.tool_opt = ToolOptPanel(window, self)
-        lay.addWidget(self.tool_opt)
         from app.tolerance_box import ToleranceBox
 
         self.tolerance = window.advanced_only(ToleranceBox(window, self))
@@ -196,6 +224,7 @@ class PlanPanel(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.itemSelectionChanged.connect(self._selected)
         lay.addWidget(self.table, 1)
+        self._method_changed()
 
     def _costs_box(self, lay) -> None:
         from PySide6.QtWidgets import QDoubleSpinBox, QToolButton, QWidget
@@ -355,8 +384,73 @@ class PlanPanel(QWidget):
         f.addRow(self.include_edges)
         return window.advanced_only(self.adv)
 
+    def _rules_box(self):
+        """Rule based: which rules a plan must meet (2-4 are what reaching a point means)."""
+        from PySide6.QtWidgets import QDoubleSpinBox
+
+        from doc.plan import ALWAYS_RULES, RULES_OBJECTIVES
+        from opt.rules_plan import RULES
+
+        self.rules_box = QGroupBox("Rules")
+        f = QFormLayout(self.rules_box)
+        self.rule_checks: dict[int, QCheckBox] = {}
+        for n, text in RULES.items():
+            c = QCheckBox(f"{n}. {text[0].upper()}{text[1:]}")
+            c.setChecked(True)
+            if n in ALWAYS_RULES:
+                c.setEnabled(False)
+                c.setToolTip("Always checked: it is part of what reaching a point means.")
+            f.addRow(c)
+            self.rule_checks[n] = c
+        self.rule_checks[1].setToolTip(
+            "Off: a plan may leave points unreached (it still reaches what it can)."
+        )
+        self.rule_checks[5].setToolTip("Off: a group may switch arm configuration (wrist / elbow flips).")
+        self.rule_checks[6].setToolTip("Off: poses close to a singularity are allowed.")
+        self.rules_goal = QComboBox()
+        self.rules_goal.addItems(list(RULES_OBJECTIVES))
+        f.addRow("Goal", self.rules_goal)
+        self.sing_pct = QDoubleSpinBox()
+        self.sing_pct.setRange(0, 100)
+        self.sing_pct.setValue(5)
+        self.sing_pct.setSuffix(" %")
+        self.sing_pct.setToolTip(
+            "Rule 6: poses below this share of the robot's best manipulability are refused."
+        )
+        self.rule_checks[6].toggled.connect(self.sing_pct.setEnabled)
+        f.addRow("Singularity limit", self.sing_pct)
+        return self.rules_box
+
+    def method(self) -> str:
+        return self.preset.currentData()
+
+    def _method_changed(self) -> None:
+        """Only the settings the chosen optimizer uses are shown."""
+        m = self.method()
+        self.adv_holder.setVisible(m in ("quick", "thorough"))
+        self.rules_box.setVisible(m == "rules")
+        self.tool_opt.setVisible(m in TOOL_METHODS)
+        cost = m in COST_BASED
+        self.costs_btn.setVisible(cost)
+        self.costs_box.setVisible(cost and self.costs_btn.isChecked())
+        for wdg in (self.max_stations, self.max_label()):
+            if wdg is not None:
+                wdg.setVisible(m not in ("check", "tool_keep"))
+        self.run_btn.setText("Optimize tool" if m in TOOL_METHODS else "Plan")
+        self.preset.setToolTip(TIPS[m])
+
+    def max_label(self):
+        lay = self.max_stations.parentWidget().layout() if self.max_stations.parentWidget() else None
+        return lay.labelForField(self.max_stations) if isinstance(lay, QFormLayout) else None
+
     def request(self) -> PlanRequest:
+        if self.method() in TOOL_METHODS:
+            raise ValueError("a tool design method has no station plan request")
         req = PlanRequest(preset=self.preset.currentData(), max_stations=self.max_stations.value())
+        if req.preset == "rules":
+            req.rules = tuple(n for n, c in self.rule_checks.items() if c.isChecked())
+            req.rules_objective = self.rules_goal.currentText()
+            req.sing_pct = self.sing_pct.value()
         if self.w.advanced:
             req.refine = self.refine.currentData()
             req.objective = self.objective.currentData()
@@ -370,6 +464,8 @@ class PlanPanel(QWidget):
 
     def run(self, block: bool = False) -> bool:
         doc = self.doc
+        if self.method() in TOOL_METHODS:
+            return self._run_tool(block)
         reason = why_not(doc) if doc is not None else "Open or make a project first."
         if reason:
             self.w.say(reason)
@@ -410,6 +506,23 @@ class PlanPanel(QWidget):
         self.status.setText("Planning…")
         self._worker.start()
         return True
+
+    def _run_tool(self, block: bool) -> bool:
+        """Tool design from the Optimizer list: tool only keeps the chosen plan's stops."""
+        req = self.tool_opt.request()
+        req.max_stations = self.max_stations.value()
+        keep = None
+        if self.method() == "tool_keep":
+            sols = self.doc.get("results") if self.doc is not None else []
+            if not sols:
+                msg = "Tool only keeps the stops of a plan: run a station plan first."
+                self.w.say(msg)
+                self.status.setText(msg)
+                return False
+            rows = {i.row() for i in self.table.selectedItems()}
+            keep = sols[min(rows)] if rows and min(rows) < len(sols) else sols[0]
+            req.keep_stops = True
+        return self.tool_opt.run(block, req, keep=keep)
 
     def cancel(self) -> None:
         if self._worker is not None:
