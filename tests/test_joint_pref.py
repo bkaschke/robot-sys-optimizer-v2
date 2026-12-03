@@ -96,3 +96,34 @@ def test_plan_panel_box(qtbot, monkeypatch):
     finally:
         w.undo_stack.setClean()
         w.close()
+
+
+@pytest.mark.slow
+def test_mobile_lift_required_one_configuration_per_stop():
+    """The review's stutter: mobile_lift's quick plan used 7 arm configurations at its stop (6
+    reconfigurations in the paths). Required on all three factors: one per stop, none unreached."""
+    from collections import Counter
+
+    from doc.extras import ConfigRule, JointPreference
+    from doc.files import open_project
+    from doc.paths import PathSettings, build_paths
+    from doc.plan import PlanRequest, plan
+
+    d = open_project(ROOT / "examples" / "mobile_lift")
+    d.set(
+        "joint_pref",
+        JointPreference(
+            shoulder=ConfigRule(sign="-", mode="required"),
+            elbow=ConfigRule(sign="+", mode="required"),
+            wrist=ConfigRule(sign="+", mode="required"),
+        ),
+    )
+    sol, res = plan(d, PlanRequest(preset="quick")).plans[0]
+    assert not sol.unreached
+    per: dict[int, Counter] = {}
+    labs = _labels(d, [res[pid] for pid in sol.assignment])
+    for (_pid, st), lab in zip(sol.assignment.items(), labs, strict=True):
+        per.setdefault(st, Counter())[lab] += 1
+    assert all(len(c) == 1 for c in per.values()), per
+    out = build_paths(d, sol, res, PathSettings())
+    assert out.plan.counts()["reconfigure"] == 0
