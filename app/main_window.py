@@ -81,10 +81,8 @@ class MainWindow(QMainWindow):
         self.tree = ModelTree()
         self.props = PropertiesPanel(self.undo_stack)
         self.tree.item_selected.connect(self.props.show_item)
-        self.tree.visibility_changed.connect(self.view.set_visible)
+        self.tree.visibility_changed.connect(self._tree_visibility)
         from app.collision_menu import collision_actions
-
-        self.tree.extra_actions = lambda item_id: collision_actions(self, item_id)
 
         center = QWidget()
         lay = QVBoxLayout(center)
@@ -105,6 +103,10 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.paths.playbar)  # path playback under the view
         self.tree.item_selected.connect(self._tree_selected)
         self.tree.properties_requested.connect(self.show_properties)
+        self.tree.overlays = self.plan.overlay_rows
+        self.tree.extra_actions = lambda item_id: (
+            collision_actions(self, item_id) + self.plan.tree_actions(item_id)
+        )
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
@@ -329,6 +331,8 @@ class MainWindow(QMainWindow):
                 continue
             alive.append(wdg)
         self._adv_widgets = alive
+        if getattr(self, "tree", None) is not None:
+            self.tree.rebuild()  # the Advanced overlays of a plan
         if save:
             from app.graphics import store
 
@@ -559,8 +563,16 @@ class MainWindow(QMainWindow):
     def delete_points(self, p, radius, n, stroke) -> None:
         self.targets.delete_points(p, radius, n, stroke)
 
+    def _tree_visibility(self, item_id: str, on: bool) -> None:
+        if item_id.startswith("overlay/"):  # a plan's show-on-part overlay
+            self.plan.set_overlay(item_id, on)
+        else:
+            self.view.set_visible(item_id, on)
+
     def _tree_selected(self, item_id: str) -> None:
-        if item_id.startswith("targets/"):
+        if item_id.startswith("study/"):
+            self.plan.select_key(item_id.split("/", 1)[1])
+        elif item_id.startswith("targets/"):
             self.targets.select_group(item_id.split("/", 1)[1])
             self.docks["Targets"].raise_()
 

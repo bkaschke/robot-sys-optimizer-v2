@@ -33,6 +33,7 @@ class ModelTree(QTreeWidget):
         self._hidden: set[str] = set()
         self._building = False
         self.extra_actions = None  # fn(item_id) -> [QAction] (the window adds its own entries)
+        self.overlays = None  # fn() -> [(item id, text, shown)]: the plans' show-on-part rows
         self.itemSelectionChanged.connect(self._selected)
         self.itemChanged.connect(self._changed)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -46,7 +47,13 @@ class ModelTree(QTreeWidget):
     # --- building -------------------------------------------------------------------------
 
     def _add(
-        self, parent, item_id: str, text: str, checkable: bool = False, tip: str = ""
+        self,
+        parent,
+        item_id: str,
+        text: str,
+        checkable: bool = False,
+        tip: str = "",
+        checked: bool | None = None,
     ) -> QTreeWidgetItem:
         it = QTreeWidgetItem([text])
         it.setData(0, ROLE, item_id)
@@ -54,7 +61,7 @@ class ModelTree(QTreeWidget):
             it.setToolTip(0, tip)
         if checkable:
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            hidden = item_id in self._hidden
+            hidden = item_id in self._hidden if checked is None else not checked
             it.setCheckState(0, Qt.CheckState.Unchecked if hidden else Qt.CheckState.Checked)
         (parent.addChild if parent is not None else self.addTopLevelItem)(it)
         self._items[item_id] = it
@@ -88,7 +95,7 @@ class ModelTree(QTreeWidget):
         axis = p.base.carrier if p.base.mode == "movable" else "none (fixed base)"
         self._add(None, "axis", f"External axis  {axis}", checkable=True)
         self._add(None, "stayouts", f"Stay-out zones  ({len(p.stayouts)})", checkable=bool(p.stayouts))
-        st = self._add(None, "studies", f"Studies  ({len(p.results)})")
+        st = self._add(None, "studies", f"Plans  ({len(p.results)})")
         warn = self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning)
         for sol in p.results:
             it = self._add(st, f"study/{sol.key}", sol.label or sol.key)
@@ -102,6 +109,10 @@ class ModelTree(QTreeWidget):
                 it.setToolTip(0, f"Out of date: {what} changed ({', '.join(changed)}) — re-run.")
             else:
                 it.setToolTip(0, "Up to date.")
+        if p.results and self.overlays is not None:  # only while there is a plan to show
+            sh = self._add(st, "overlays", "Show on the part", tip="For the plan selected above.")
+            for k, text, on in self.overlays():
+                self._add(sh, k, text, checkable=True, checked=on)
         self.expandAll()
         if sel in self._items:
             self.setCurrentItem(self._items[sel])
