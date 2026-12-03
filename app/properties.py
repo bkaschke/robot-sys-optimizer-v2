@@ -76,8 +76,9 @@ class PropertiesPanel(QWidget):
         top = k.split("/", 1)[0]
         value = doc.get(top) if top in ("part", "robot", "tool", "axis", "stayouts", "targets") else None
         self.title.setText(f"<b>{k}</b><br>{TIPS.get(top, '')}")
-        if top in ("part", "robot") and value is not None and k == top:
-            pose = getattr(value, _pose_field(top))
+        zone = self._zone(k)
+        if zone is not None or (top in ("part", "robot") and value is not None and k == top):
+            pose = zone.pose if zone is not None else getattr(value, _pose_field(top))
             vals = {
                 "x": pose.xyz[0] * 1000,
                 "y": pose.xyz[1] * 1000,
@@ -164,8 +165,29 @@ class PropertiesPanel(QWidget):
             f"reached, cost {sol.cost:.3f}; {state}."
         )
 
+    def _zone(self, k: str | None):
+        """The stay-out / speed zone of tree row ``stayouts/<i>``, else None."""
+        if self.doc is None or not k or not k.startswith("stayouts/"):
+            return None
+        i = int(k.split("/", 1)[1])
+        zones = self.doc.get("stayouts")
+        return zones[i] if 0 <= i < len(zones) else None
+
+    def _zone_changed(self, k: str) -> None:
+        i = int(k.split("/", 1)[1])
+        zones = list(self.doc.get("stayouts"))
+        pose, f = zones[i].pose, self.fields
+        xyz = (f["x"].value() / 1000, f["y"].value() / 1000, f["z"].value() / 1000)
+        rpy = (pose.rpy[0], pose.rpy[1], math.radians(f["rz"].value()))
+        zones[i] = zones[i].model_copy(update={"pose": pose.model_copy(update={"xyz": xyz, "rpy": rpy})})
+        text = f"Move {zones[i].name or 'zone'}"
+        self.undo_stack.push(QtCommand(SetItem(self.doc, "stayouts", zones, text, merge=f"{k}-{self._edit}")))
+
     def _changed(self, _v: float) -> None:
         k, doc = self.item, self.doc
+        if doc is not None and self._zone(k) is not None:
+            self._zone_changed(k)
+            return
         if doc is None or k not in ("part", "robot"):
             return
         value = doc.get(k)

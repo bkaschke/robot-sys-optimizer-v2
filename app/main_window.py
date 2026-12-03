@@ -106,6 +106,10 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.paths.playbar)  # path playback under the view
         self.tree.item_selected.connect(self._tree_selected)
         self.tree.properties_requested.connect(self.show_properties)
+        from app.mover import Mover
+
+        self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
+        self.tree.item_selected.connect(self.mover.attach)
         self.tree.overlays = self.plan.overlay_rows
         from app.view_menu import view_actions
 
@@ -229,6 +233,9 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        self.snap_action = self._act(v, "&Snap moves (10 mm / 5°)", lambda _on: None)
+        self.snap_action.setCheckable(True)
+        self.snap_action.setChecked(True)
         self.world_frame_action = self._act(
             v, "&World coordinate frame", lambda on: self.set_frame("world", 0.5 if on else None)
         )
@@ -442,6 +449,7 @@ class MainWindow(QMainWindow):
         self.tree.set_document(doc)
         self.props.set_document(doc)
         self.view.set_document(doc)
+        self.mover.attach(None)
         self.paths.document_changed()
         self.results.refresh()
         self.update_legend()
@@ -488,6 +496,8 @@ class MainWindow(QMainWindow):
         self.view.refresh(item)
         if item == "view":
             self.world_frame_action.setChecked("world" in self.doc.get("view").frames)
+        if item in ("part", "stayouts"):
+            self.mover.follow()
         if item == "part":
             self.tools.document_changed()
         if item in ("targets", "features", "part"):
