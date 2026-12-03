@@ -23,7 +23,7 @@ def test_same_answer_and_every_sample_when_clear():
     for end in (False, True):
         seen = []
         assert _edge_ok(
-            lambda q: seen.append(round(float(q[0]), 9)) or False, np.zeros(1), np.ones(1), 0.1, end
+            lambda q, s=seen: s.append(round(float(q[0]), 9)) or False, np.zeros(1), np.ones(1), 0.1, end
         )
         n = 10
         want = {round(i / n, 9) for i in range(1, n + 1 if end else n)}
