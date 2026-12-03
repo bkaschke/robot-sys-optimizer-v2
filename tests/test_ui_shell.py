@@ -194,8 +194,8 @@ def test_playback_under_the_view(win):
     assert bar.mapTo(win, bar.rect().topLeft()).y() >= vy  # below the view
     p.slider.setValue(5)
     assert "stop" in p.sample_info.text()
-    p.clear()
-    assert not bar.isVisible()
+    p.clear()  # review round 2026-12-02: the bar stays while there is a plan, to build its paths
+    assert bar.isVisible() and not p.play_btn.isEnabled() and p.bar_build.isVisibleTo(bar)
 
 
 def test_collision_in_red(win):
