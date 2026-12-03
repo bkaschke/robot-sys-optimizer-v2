@@ -130,6 +130,7 @@ class PlanPanel(QWidget):
         self.max_stations.setRange(1, 40)
         self.max_stations.setValue(4)
         self.max_stations.setToolTip("Most stations (stops) a plan may use; a fixed base always has one.")
+        self.max_stations.valueChanged.connect(self.set_max_stations)  # GitHub #12: saved, not reset
         f.addRow("Max stations", self.max_stations)
         self.edge = QCheckBox("Check edge points of the best plan")
         self.edge.setToolTip("Also checks points between the targets where stations and zones meet.")
@@ -300,6 +301,20 @@ class PlanPanel(QWidget):
         self.w.undo_stack.push(QtCommand(SetItem(doc, "optimizer", new, text)))
         return True
 
+    def set_max_stations(self, n: int) -> bool:
+        """Max stations is a project setting (one undo step; spinning the box merges into one)."""
+        doc = self.doc
+        if doc is None:
+            return False
+        opt = doc.get("optimizer")
+        if int(n) == opt.max_stations:
+            return False
+        new = opt.model_copy(update={"max_stations": int(n)})
+        self.w.undo_stack.push(
+            QtCommand(SetItem(doc, "optimizer", new, f"Max stations {int(n)}", merge="max-stations"))
+        )
+        return True
+
     def set_weight(self, name: str, value: float) -> bool:
         """One cost weight (one undo step); plans made before are then out of date."""
         w = self.doc.get("optimizer").weights
@@ -329,7 +344,9 @@ class PlanPanel(QWidget):
             self.tool_opt.update_state()
         if doc is None:
             return
+        self.max_stations.blockSignals(True)
         self.max_stations.setValue(doc.get("optimizer").max_stations)
+        self.max_stations.blockSignals(False)
         self._load_costs()
         zs = z_values(doc)
         self.z_note.setText(
