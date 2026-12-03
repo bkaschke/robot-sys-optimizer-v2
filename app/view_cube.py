@@ -4,8 +4,8 @@ jumped about under the mouse.
 The cube sits in the view's top-right corner on its own renderer layer and turns with the camera.
 Hovering lights up the face, edge or corner under the mouse; clicking it turns the view to look at
 the part from that side (faces: Top, Front, Right, ...; edges and corners: the views between
-them). The zoom and the point looked at stay. Clicks on the cube never reach the orbit or pick
-tools.
+them). Dragging the cube orbits the view about the point looked at (review round 2026-12-02).
+The zoom and the point looked at stay. Clicks on the cube never reach the orbit or pick tools.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ import vtk
 SIZE_PX = 140  # the cube's square in the corner
 MARGIN_PX = 8
 EDGE = 0.18  # of the half size: the band along edges / corners that picks them
+DRAG_PX = 4  # a press that moves further than this is a drag (orbit), not a click (snap)
+DEG_PER_PX = 0.5  # orbit speed of a drag
 FACE_COLOR = "#dfe3e8"
 TEXT_COLOR = "#33373d"
 HOVER_COLOR = "#4f9cf0"
@@ -59,6 +61,10 @@ class ViewCube:
         self.ren = ren
         self._build()
         self.hover: tuple | None = None
+        self.dragging = False
+        self._press_at: tuple[int, int] | None = None  # display point of a press on the cube
+        self._last: tuple[int, int] | None = None
+        self._moved = False
         self.picker = vtk.vtkCellPicker()
         self.picker.SetTolerance(0.0005)
         self.picker.PickFromListOn()
@@ -69,6 +75,7 @@ class ViewCube:
         self._tags = {
             "LeftButtonPressEvent": iren.AddObserver("LeftButtonPressEvent", self._press, 10.0),
             "MouseMoveEvent": iren.AddObserver("MouseMoveEvent", self._move, 10.0),
+            "LeftButtonReleaseEvent": iren.AddObserver("LeftButtonReleaseEvent", self._release, 10.0),
         }
 
     # --- drawing ----------------------------------------------------------------------------
@@ -176,12 +183,43 @@ class ViewCube:
         if not self.inside(x, y):
             return
         self._abort("LeftButtonPressEvent")
-        n = self.direction_at(x, y)
-        if n is not None:
-            self.click(n)
+        self._press_at = self._last = (x, y)  # a click on release, or a drag if it moves
+        self._moved = False
+        self.dragging = True
+
+    def _release(self, obj, _e) -> None:
+        if not self.dragging:
+            return
+        self._abort("LeftButtonReleaseEvent")
+        self.dragging = False
+        at, self._press_at = self._press_at, None
+        if not self._moved and at is not None:
+            n = self.direction_at(*at)
+            if n is not None:
+                self.click(n)
+
+    def orbit(self, dx: float, dy: float) -> None:
+        """Turn the view about the point looked at: ``dx`` px about the vertical, ``dy`` px up /
+        down (the cube turns with it)."""
+        cam = self.plotter.renderer.GetActiveCamera()
+        cam.Azimuth(-dx * DEG_PER_PX)
+        cam.Elevation(-dy * DEG_PER_PX)
+        cam.OrthogonalizeViewUp()
+        self.plotter.renderer.ResetCameraClippingRange()
+        self.plotter.render()
 
     def _move(self, obj, _e) -> None:
         x, y = obj.GetEventPosition()
+        if self.dragging:
+            self._abort("MouseMoveEvent")
+            px, py = self._press_at
+            if not self._moved and max(abs(x - px), abs(y - py)) <= DRAG_PX:
+                return
+            self._moved = True
+            lx, ly = self._last
+            self._last = (x, y)
+            self.orbit(x - lx, y - ly)
+            return
         n = self.direction_at(x, y) if self.inside(x, y) else None
         if n == self.hover:
             return
