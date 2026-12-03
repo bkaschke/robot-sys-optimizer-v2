@@ -147,6 +147,31 @@ def cycle_of(doc, plan, times: list | None = None, timing: str | None = None) ->
     return path_time(plan, cs, vlim, _slow(doc, plan), times)
 
 
+def surface_speed(doc, out) -> dict:
+    """How well built paths hold the process speed (review round 2026-12-02): over all process
+    runs, ``held`` = share of the surface length moved at the speed (end ramps count as held),
+    ``dips`` = stretches slower (a joint could not follow, or a reduced-speed zone), ``min`` =
+    the lowest speed past the ramps (m/s)."""
+    from core.cycle_time import process_speed_profile, runs
+    from doc.cycle import cycle_settings
+
+    cs = cycle_settings(doc)
+    S, t = out.plan.samples, out.times
+    tot = held = 0.0
+    dips, low = 0, cs.process_speed
+    if len(t) != len(S):
+        return {"held": 1.0, "dips": 0, "min": low}
+    for kind, i0, i1 in runs(S):
+        if kind != "process":
+            continue
+        run = S[i0 : i1 + 1]
+        P = np.array([s.T_part_tcp[:3, 3] for s in run])
+        L = float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum())
+        pr = process_speed_profile(run, t[i0 : i1 + 1], cs)
+        tot, held, dips, low = tot + L, held + pr["held"] * L, dips + pr["dips"], min(low, pr["min"])
+    return {"held": held / tot if tot > 0 else 1.0, "dips": dips, "min": low}
+
+
 def _score(plan, cycle: dict) -> tuple:
     bad = sum(v for k, v in plan.counts().items() if k != "reconfigure")
     return (bad, round(float(cycle["total"]), 3))

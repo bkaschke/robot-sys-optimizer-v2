@@ -88,6 +88,16 @@ class RobotSettings(QWidget):
             s.valueChanged.connect(lambda val, n=name: None if self._loading else self.set_speed(n, val))
             f.addRow(label, s)
             self.speeds[name] = s
+        from PySide6.QtWidgets import QCheckBox
+
+        self.constant = QCheckBox("Constant surface speed")
+        self.constant.setToolTip(
+            "Process moves run at the process speed all along (ramps only at their ends; slower only\n"
+            "where a joint cannot follow, shown in Results). Off: as fast as the limits allow, slowing\n"
+            "at corners. Approach, joint and carrier moves are always time-optimal."
+        )
+        self.constant.toggled.connect(lambda on: None if self._loading else self.set_constant(on))
+        f.addRow(self.constant)
         v.addWidget(g)
         body.setVisible(False)
         self.toggle.toggled.connect(body.setVisible)
@@ -138,6 +148,7 @@ class RobotSettings(QWidget):
                 cyc = doc.get("cycle")
                 for name, s in self.speeds.items():
                     s.setValue(getattr(cyc, name) / SPEEDS[name][2])
+                self.constant.setChecked(cyc.constant_process)
         finally:
             self._loading = False
 
@@ -217,6 +228,14 @@ class RobotSettings(QWidget):
         H[i] = float(deg)
         new = self.doc.get("robot").model_copy(update={"home_deg": [float(v) for v in H]})
         return self._push_robot(new, f"Home {r.joint_names[i]}: {deg:.1f}°")
+
+    def set_constant(self, on: bool) -> None:
+        """Constant surface speed on / off (one undo step)."""
+        cur = self.doc.get("cycle")
+        if cur.constant_process != bool(on):
+            new = cur.model_copy(update={"constant_process": bool(on)})
+            text = f"Constant surface speed {'on' if on else 'off'}"
+            self.w.undo_stack.push(QtCommand(SetItem(self.doc, "cycle", new, text)))
 
     def set_speed(self, name: str, shown: float) -> bool:
         """A cycle speed in the GUI's unit (deg/s, mm/s, ...); one undo step."""

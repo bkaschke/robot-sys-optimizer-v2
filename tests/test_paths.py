@@ -26,6 +26,8 @@ def test_why_not_paths():
 def test_parity_with_v1(name):
     ref = V1[name]
     doc = open_project(ROOT / "examples" / name)
+    # v1 timed process moves time-optimally (constant surface speed came in the 2026-12-02 round)
+    doc.set("cycle", doc.get("cycle").model_copy(update={"constant_process": False}))
     sol, res = plan(doc, PlanRequest(preset="quick")).plans[0]
     assert len(sol.stations) == ref["stations"]
     out = build_paths(doc, sol, res)

@@ -38,6 +38,9 @@ class CycleSettings:
     # joint speed / acceleration / jerk limits) or "trapezoid" (one profile per run, pre-v10)
     timing: str = "topp"
     joint_jerk: float = 10.0  # rad/s^3 (0 = no jerk limit)
+    # review round 2026-12-02: process runs at a constant TCP speed (ramps at the run's ends only,
+    # slower only where a joint cannot follow); False = time-optimal like the transits (v10 T14)
+    constant_process: bool = True
     blend_m: float = 0.005  # exported programs: blend radius between moves of a run (0 = exact stops)
 
 
@@ -153,6 +156,8 @@ def _run_times(kind: str, S: list, cs: CycleSettings, v_limits) -> np.ndarray:
     P = np.array([s.T_part_tcp[:3, 3] for s in S])
     dp = np.linalg.norm(np.diff(P, axis=0), axis=1)
     v_lin = cs.process_speed if kind == "process" else cs.approach_speed
+    if kind == "process" and cs.constant_process and all(q is not None for q in qs):
+        return _constant_speed(S, dp, cs, v_limits)
     if cs.timing == "topp" and all(q is not None for q in qs):
         from core.trajectory import time_path
 
@@ -192,6 +197,59 @@ def _run_times(kind: str, S: list, cs: CycleSettings, v_limits) -> np.ndarray:
             steps[i] = float(dq.max())
             tot = dq if tot is None or len(tot) != len(dq) else tot + dq
     return _spread(steps, joint_move_time(tot, cs, v_limits) if tot is not None else 0.0)
+
+
+def _ramp_speed(s: np.ndarray, L: float, v: float, a: float) -> np.ndarray:
+    """TCP speed at arc length ``s`` of a run of length ``L``: ``v``, ramped up from rest and down
+    to rest at acceleration ``a`` (the trapezoid along the surface)."""
+    a = max(a, 1e-9)
+    return np.minimum(v, np.sqrt(2 * a * np.maximum(s, 0.0)), np.sqrt(2 * a * np.maximum(L - s, 0.0)))
+
+
+def _constant_speed(S: list, dp: np.ndarray, cs: CycleSettings, v_limits) -> np.ndarray:
+    """Times of a process run at a constant surface speed (review round 2026-12-02): each segment
+    at the trapezoid's speed at its middle (``cs.process_speed`` past the ramps), stretched only
+    where a joint (or a coordinated carrier axis) would exceed its speed limit. A stretched segment
+    is a dip in the surface speed (``process_speed_profile``); joint acceleration is not modelled
+    inside the run."""
+    Q = np.asarray([s.q for s in S], float)
+    v = np.full(Q.shape[1], cs.joint_speed)
+    if v_limits is not None:
+        lim = np.asarray(v_limits, float)[: Q.shape[1]]
+        v = np.where(lim > 0, np.minimum(v, lim), v)
+    C, keys = _carrier_cols(S)
+    if C is not None:
+        Q = np.c_[Q, C]
+        v = np.r_[v, [cs.lift_speed if k == "lift" else cs.carrier_speed for k in keys]]
+    L = float(dp.sum())
+    s_mid = np.cumsum(dp) - 0.5 * dp
+    vs = _ramp_speed(s_mid, L, cs.process_speed, cs.linear_acc)
+    dt = np.where(dp > 1e-12, dp / np.maximum(vs, 1e-9), 0.0)
+    dt_joint = np.max(np.abs(np.diff(Q, axis=0)) / np.maximum(v, 1e-9), axis=1)
+    return np.r_[0.0, np.cumsum(np.maximum(dt, dt_joint))]
+
+
+def process_speed_profile(S: list, t, cs: CycleSettings, tol: float = 0.02) -> dict:
+    """How well a timed process run holds the process speed: ``held`` = share of its length moved
+    at the speed (the end ramps count as held), ``dips`` = stretches slower than that, ``min`` =
+    the lowest speed outside the ramps (m/s)."""
+    P = np.array([s.T_part_tcp[:3, 3] for s in S])
+    dp = np.linalg.norm(np.diff(P, axis=0), axis=1)
+    dt = np.diff(np.asarray(t, float))
+    L = float(dp.sum())
+    if L <= 0:
+        return {"held": 1.0, "dips": 0, "min": cs.process_speed}
+    s_mid = np.cumsum(dp) - 0.5 * dp
+    want = _ramp_speed(s_mid, L, cs.process_speed, cs.linear_acc)
+    got = np.where(dt > 0, dp / np.maximum(dt, 1e-12), want)
+    low = (dp > 1e-12) & (got < want * (1 - tol))
+    dips = int(np.sum(low[1:] & ~low[:-1]) + (1 if low.size and low[0] else 0))
+    flat = want >= cs.process_speed * (1 - 1e-9)
+    return {
+        "held": float(1.0 - dp[low].sum() / L),
+        "dips": dips,
+        "min": float(got[flat].min()) if flat.any() else cs.process_speed,
+    }
 
 
 def _carrier_cols(S: list) -> tuple[np.ndarray | None, list[str]]:
