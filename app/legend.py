@@ -10,7 +10,7 @@ MAX_STOPS = 8
 
 
 def _hex(rgb) -> str:
-    return "#%02x%02x%02x" % tuple(int(c) for c in rgb)
+    return "#" + "".join(f"{int(c):02x}" for c in rgb)
 
 
 def entries(window) -> list[tuple[str, str]]:
