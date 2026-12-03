@@ -83,7 +83,8 @@ class CollisionGeometry(_Item):
 class ViewState(_Item):
     """How the items are drawn (review round 2026-12-02), saved with the project; not a plan
     input. ``opacity``: drawn item -> factor on its normal opacity (0..1); ``frames``: "world",
-    "part", "robot" (base), "tool" (TCP) -> axis length (m) of its coordinate frame (absent: hidden)."""
+    "part", "robot" (base), "flange", "tool" (TCP) -> axis length (m) of its coordinate frame
+    (absent: hidden)."""
 
     opacity: dict[str, float] = Field(default_factory=dict)
     frames: dict[str, float] = Field(default_factory=dict)

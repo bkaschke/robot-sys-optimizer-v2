@@ -19,7 +19,8 @@ walkthrough* highlights the next thing to do.
 - **Right-click** an item in the model tree for *Properties...* (its position and a summary, in a
   window that stays open and follows the items you pick) and *Show* / *Hide*; for a drawn item also
   *Opacity...*, and for the part, the robot (base) and the tool (TCP) *Show coordinate frame* and
-  *Frame size...* (red x, green y, blue z; the tool's frame follows the robot). View ▸ *World
+  *Frame size...* (red x, green y, blue z; the tool's frame follows the robot; the tool row also
+  shows the robot's flange frame). The part frame is also every stop's user frame in the programs. View ▸ *World
   coordinate frame* shows the world's. These view settings are saved with the project.
 - **Moving things**: select the part or a stay-out / speed zone (under *Stay-out zones*) in the
   model tree and drag the handle in the view: an arrow moves it along that world axis, a ring

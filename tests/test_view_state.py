@@ -55,6 +55,11 @@ def test_opacity_frames_and_properties(qtbot, monkeypatch):
         q[0] += 0.3
         v.set_joints(q)
         assert not np.allclose(np.array(v.frame_actors["tool"][0].user_matrix), m0)  # follows the TCP
+        assert "Show flange frame" in [a.text() for a in t.context_actions("tool")]
+        w.set_frame("flange", 0.1)
+        assert np.allclose(
+            np.array(v.frame_actors["flange"][0].user_matrix)[:3, 3], v.frame_pose("flange")[:3, 3]
+        )
         w.set_frame("robot", None)
         assert "robot" not in v.frame_actors
         w.world_frame_action.trigger()
