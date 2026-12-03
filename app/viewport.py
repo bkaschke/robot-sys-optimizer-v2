@@ -57,6 +57,7 @@ class Viewport(QWidget):
         self.isolated = False  # the project's items hidden (Builder workspace)
         self.target_scale = 1.0  # target marker size factor (View > Graphics > Settings)
         self.frame_actors: dict[str, list] = {}  # coordinate frames shown: name -> 3 arrow actors
+        self.footprint_actor = None  # the tool's footprint at the TCP (Paths > Process map)
         self._T_world_flange = None
         self._edges_actor = None  # feature edges of the part (graphics settings)
         self.visible: dict[str, bool] = dict.fromkeys(DRAWN, True)
@@ -292,7 +293,39 @@ class Viewport(QWidget):
             return self._T_world_flange @ T_ft
         return None
 
+    def paint_part(self, mesh, rgb) -> None:
+        """Face colours ``rgb`` on the part ``mesh`` (part frame), changed in place when the same
+        mesh is painted again (playback paints every tick)."""
+        pd = getattr(self, "_cov_pd", None)
+        if pd is not None and getattr(self, "_cov_src", None) is mesh and pd.n_cells == len(rgb):
+            pd.cell_data["rgb"][:] = np.asarray(rgb, np.uint8)
+            pd.Modified()
+            self.plotter.render()
+            return
+        self.show_coverage(mesh, rgb)
+        self._cov_src = mesh
+
+    def set_footprint(self, mesh) -> None:
+        """Draw ``mesh`` (pyvista, TCP frame) at the tool's TCP; None removes it."""
+        if self.footprint_actor is not None:
+            self.plotter.remove_actor(self.footprint_actor, render=False)
+            self.footprint_actor = None
+        if mesh is not None:
+            a = self.plotter.add_mesh(
+                mesh, color="#ffb000", opacity=0.35, reset_camera=False, render=False, pickable=False
+            )
+            a.GetProperty().SetEdgeVisibility(False)
+            self.footprint_actor = a
+        self._pose_frames()
+        self.plotter.render()
+
     def _pose_frames(self) -> None:
+        fa = getattr(self, "footprint_actor", None)
+        if fa is not None:
+            T = self.frame_pose("tool")
+            fa.SetVisibility(T is not None)
+            if T is not None:
+                fa.user_matrix = T
         for name, acts in self.frame_actors.items():
             T = self.frame_pose(name)
             for a in acts:
@@ -324,11 +357,12 @@ class Viewport(QWidget):
         old = getattr(self, "_cov_actor", None)
         if old is not None:
             self.plotter.remove_actor(old, render=False)
-        self._cov_actor = None
+        self._cov_actor = self._cov_src = self._cov_pd = None
         part = self.part_actor
         if mesh is not None and self.doc is not None and part is not None:
             pd = to_pv(mesh)
             pd.cell_data["rgb"] = np.asarray(rgb, np.uint8)
+            self._cov_pd = pd
             a = self.plotter.add_mesh(
                 pd,
                 scalars="rgb",

@@ -451,6 +451,7 @@ class MainWindow(QMainWindow):
         self.view.set_document(doc)
         self.mover.attach(None)
         self.paths.document_changed()
+        self.paths.process_map.reset()  # another part, tool and footprint
         self.results.refresh()
         self.update_legend()
         self.tools.document_changed()
@@ -512,6 +513,7 @@ class MainWindow(QMainWindow):
             self.plan.frames.update_state()  # the position search needs a rail / gantry
             self.plan.tool_opt.update_state()  # needs a tool shape with a range
         self.plan.follow(item)
+        self.paths.process_map.document_changed(item)
         self.quote.refresh()
         if item in ("results", "targets"):
             self.results.refresh()

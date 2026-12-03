@@ -33,6 +33,19 @@ def _process_samples(samples) -> list[bool]:
     return flags
 
 
+def fine_mesh(doc, footprint, process: str = "custom"):
+    """The part mesh subdivided so the footprint spans about 4 triangles (doc.coverage's cached
+    subdivision, under its face cap): a coarse CAD mesh paints in useful detail."""
+    from doc.coverage import _fine_mesh
+
+    fp = footprint
+    shape = fp.resolved(process)
+    size = (
+        min(fp.fov_w_m, fp.fov_d_m) if shape == "fov" else (fp.disc_d_m if shape == "disc" else fp.width_m())
+    )
+    return _fine_mesh(doc, max(size / 4, 0.004))
+
+
 class ProcessMap:
     def __init__(self, mesh, samples, times, footprint, process: str = "custom"):
         """``mesh``: the part (part frame); ``samples`` / ``times``: built paths (PathPlan samples
@@ -100,8 +113,8 @@ class ProcessMap:
         if st is None or st[0] > i:
             nf = len(self.centers)
             st = [-1, np.zeros(nf, int), np.zeros(nf), np.zeros(0, int)]
-        k, passes, dwell, prev = st
-        for k in range(k + 1, i + 1):
+        start, passes, dwell, prev = st
+        for k in range(start + 1, i + 1):
             cur = self.covered(k)
             if not self.proc[k] or (k > 0 and self._kind(k) != "process"):
                 prev = np.zeros(0, int)  # a new run of process moves: everything is a new pass

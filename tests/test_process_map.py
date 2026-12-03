@@ -97,3 +97,56 @@ def test_upto_forward_matches_from_scratch():
     fresh = ProcessMap(plate, S, times, Footprint(shape="disc", disc_d_m=0.1), "sanding")
     p_all, d_all = fresh.upto(81)
     assert np.array_equal(p_inc, p_all) and np.allclose(d_inc, d_all)
+
+
+@pytest.mark.gui
+def test_paths_panel_paints_and_draws_the_footprint(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from app.main_window import MainWindow
+    from app.process_map_box import FootprintDialog
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.show()
+    try:
+        assert w.open_folder(ROOT / "examples" / "rail_long_part")
+        w.plan.preset.setCurrentIndex(w.plan.preset.findData("quick"))
+        assert w.plan.run(block=True) and w.paths.build(block=True)
+        p, box, v = w.paths, w.paths.process_map, w.view
+        n = len(p.out.plan.samples)
+        box.on.setChecked(True)
+        p.go_to(n - 1)
+        end = v._cov_pd.cell_data["rgb"].copy()
+        grey = np.all(end == (158, 163, 173), axis=1)
+        assert (~grey).sum() > 1000  # the end: the stripes the tool swept are painted
+        p.go_to(n // 4)
+        part = v._cov_pd.cell_data["rgb"]
+        assert np.all(part == (158, 163, 173), axis=1).sum() > grey.sum()  # less painted earlier
+        from app.legend import entries
+
+        assert any("pass" in txt for _c, txt in entries(w))  # the colour key follows the map
+        box.kind.setCurrentIndex(1)  # dwell
+        assert any(txt.endswith(" s") for _c, txt in entries(w))
+        assert v._cov_pd is not None
+        box.on.setChecked(False)
+        assert v._cov_pd is None or v._cov_src is None  # back to the plan's view of the part
+
+        box.show_fp.setChecked(True)
+        assert v.footprint_actor is not None and v.footprint_actor.GetVisibility()
+        b0 = v.footprint_actor.GetBounds()
+        dlg = FootprintDialog(w)
+        dlg.shape.setCurrentIndex(dlg.shape.findData("disc"))
+        dlg.disc.setValue(400)
+        dlg.accept()
+        assert w.doc.get("footprint").disc_d_m == pytest.approx(0.4)
+        b1 = v.footprint_actor.GetBounds()
+        assert max(b1[1] - b1[0], b1[3] - b1[2], b1[5] - b1[4]) > max(
+            b0[1] - b0[0], b0[3] - b0[2], b0[5] - b0[4]
+        )
+        w.undo_stack.undo()
+        assert w.doc.get("footprint").shape == "auto"
+    finally:
+        w.undo_stack.setClean()
+        w.close()
