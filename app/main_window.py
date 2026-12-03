@@ -436,6 +436,7 @@ class MainWindow(QMainWindow):
         self.tree.set_document(doc)
         self.props.set_document(doc)
         self.view.set_document(doc)
+        self.paths.document_changed()
         self.results.refresh()
         self.update_legend()
         self.tools.document_changed()

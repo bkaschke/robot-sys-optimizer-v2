@@ -119,9 +119,33 @@ class PathsPanel(QWidget):
         self.speed.setCurrentIndex(1)
         self.speed.setToolTip("Playback speed against the cycle time.")
         self.sample_info = QLabel()
+
+        from app.timeline import Timeline
+
         col.addWidget(self.slider)  # the whole width: a timeline
+        self.timeline = Timeline()
+        self.timeline.jump.connect(self._jump)
+        col.addWidget(self.timeline)
+        self.back_btn = QPushButton("◀")
+        self.back_btn.setToolTip("One sample back (hold to keep going).")
+        self.fwd_btn = QPushButton("▶")
+        self.fwd_btn.setToolTip("One sample on (hold to keep going).")
+        for b, d in ((self.back_btn, -1), (self.fwd_btn, +1)):
+            b.setFixedWidth(30)
+            b.setAutoRepeat(True)
+            b.setAutoRepeatInterval(60)
+            b.clicked.connect(lambda _=False, d=d: self.step_by(d))
+        self.loop = QCheckBox("Loop")
+        self.loop.setToolTip("Start again at the end.")
+        self.bar_build = QPushButton("Build paths")
+        self.bar_build.setToolTip("Build the selected plan's paths (Paths panel settings) to play them.")
+        self.bar_build.clicked.connect(lambda: self.bar_build_paths())
+        row.addWidget(self.back_btn)
         row.addWidget(self.play_btn)
+        row.addWidget(self.fwd_btn)
         row.addWidget(self.speed)
+        row.addWidget(self.loop)
+        row.addWidget(self.bar_build)
         row.addWidget(self.sample_info, 1)
         col.addLayout(row)
         self.playbar.setVisible(False)
@@ -161,10 +185,30 @@ class PathsPanel(QWidget):
         return self.w.doc
 
     def _enable(self) -> None:
+        """The bar is there whenever there is a plan; it plays once the paths are built."""
         on = self.out is not None
-        for wdg in (self.slider, self.play_btn):
+        doc = getattr(self.w, "doc", None)
+        plan = doc is not None and bool(doc.get("results"))
+        for wdg in (self.slider, self.play_btn, self.back_btn, self.fwd_btn, self.timeline):
             wdg.setEnabled(on)
-        self.playbar.setVisible(on)
+        self.bar_build.setVisible(plan and not on)
+        if not on:
+            self.timeline.set_data()
+            self.sample_info.setText("Build the paths to play them." if plan else "")
+        self.playbar.setVisible(on or plan)
+
+    def step_by(self, d: int) -> None:
+        """``d`` samples on (or back)."""
+        if self.out is not None:
+            self.pause()
+            self.go_to(self.slider.value() + d)
+
+    def _jump(self, t: float) -> None:
+        if self.out is not None:
+            self.go_to(int(np.searchsorted(self.out.times, t)))
+
+    def bar_build_paths(self, block: bool = False) -> bool:
+        return self.build(block=block)
 
     def _advanced_box(self, window):
         g = QGroupBox("Advanced")
@@ -345,6 +389,10 @@ class PathsPanel(QWidget):
         self.slider.setValue(0)
         self.slider.blockSignals(False)
         self._enable()
+        shown = getattr(self.w.plan, "_shown", None)
+        sols = self.doc.get("results")
+        colors = shown[1] if shown and shown[0] < len(sols) and sols[shown[0]].key == out.key else None
+        self.timeline.set_data(out.times, out.plan.samples, colors)
         self.go_to(0)
 
     def _draw_path(self) -> None:
@@ -368,6 +416,7 @@ class PathsPanel(QWidget):
     def document_changed(self, item: str | None = None) -> None:
         """Drop the paths when their plan or targets are gone."""
         if self.out is None:
+            self._enable()  # a plan made or removed: the bar offers to build its paths
             return
         doc = self.doc
         keys = {s.key for s in doc.get("results")} if doc is not None else set()
@@ -488,6 +537,10 @@ class PathsPanel(QWidget):
         self._clock += self.speed.currentData() * min(dt, 0.5)
         i = int(np.searchsorted(times, self._clock))
         if i >= len(times) - 1:
+            if self.loop.isChecked():
+                self._clock = times[0]
+                self.go_to(0)
+                return
             self.go_to(len(times) - 1)
             self.pause()
             return
