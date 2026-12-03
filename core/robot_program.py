@@ -56,9 +56,10 @@ def _rotvec(R: np.ndarray) -> tuple[float, float, float]:
 class _Step:
     """One program line: kind "lin" (pose in the user frame), "joint" (q) or "carrier" (values)."""
 
-    def __init__(self, kind, frame=0, T=None, q=None, carrier=None, issue="", note=""):
+    def __init__(self, kind, frame=0, T=None, q=None, carrier=None, issue="", note="", src=""):
         self.kind, self.frame, self.T, self.q = kind, frame, T, q
         self.carrier, self.issue, self.note = carrier, issue, note
+        self.src = src  # the path sample's kind: "" on the surface, "lift", "retreat", "stable", ...
 
 
 def steps(plan, carrier=None, T_world_part=None) -> tuple[list[_Step], list[np.ndarray], bool]:
@@ -93,7 +94,15 @@ def steps(plan, carrier=None, T_world_part=None) -> tuple[list[_Step], list[np.n
                 out.append(_Step("joint", fi, q=np.asarray(p.q, float), carrier=p.carrier, issue=p.issue))
                 continue
             out.append(
-                _Step("lin", fi, T=p.T_part_tcp, q=np.asarray(p.q, float), carrier=p.carrier, issue=p.issue)
+                _Step(
+                    "lin",
+                    fi,
+                    T=p.T_part_tcp,
+                    q=np.asarray(p.q, float),
+                    carrier=p.carrier,
+                    issue=p.issue,
+                    src=p.kind,
+                )
             )
     return out, frames, coord
 
@@ -145,26 +154,45 @@ def program(
 ABB_ZONES = (0, 1, 5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 150, 200)  # predefined zonedata (mm)
 
 
-def blends(st, cs, coord: bool) -> list[bool]:
-    """Per step: does it blend into the next one? Only a linear or joint move followed by a move
-    of the same kind (review round 2026-12-02): the last move of a run, before a joint move, a
-    carrier move, a skipped point or the end, stops exactly; nothing blends with a blend radius of 0
-    or a coordinated carrier (the carrier call between moves blocks)."""
+def blends(st, cs, coord: bool) -> list[float]:
+    """Blend radius (m) of each step into the next one; 0 = an exact stop (review round
+    2026-12-02). Only surface moves blend, into the next surface move of the same user frame: the
+    last move of a run, approach / lift / retract moves, joint moves and the moves before a carrier
+    move, a skipped point or the end stop exactly. The radius is the project's blend radius, at most
+    0.4 x the spacing to the previous and the next point (controllers refuse overlapping blends).
+    Nothing blends with a radius of 0 or a coordinated carrier (the carrier call between moves
+    blocks)."""
+    out = [0.0] * len(st)
     if coord or cs.blend_m <= 0:
-        return [False] * len(st)
-    return [
-        s.kind in ("lin", "joint") and i + 1 < len(st) and st[i + 1].kind == s.kind for i, s in enumerate(st)
-    ]
+        return out
+
+    def surf(s) -> bool:
+        return s.kind == "lin" and s.src == ""
+
+    def gap(a, b) -> float:
+        return float(np.linalg.norm(np.asarray(a.T)[:3, 3] - np.asarray(b.T)[:3, 3]))
+
+    for i, s in enumerate(st[:-1]):
+        nxt = st[i + 1]
+        if not (surf(s) and surf(nxt) and nxt.frame == s.frame):
+            continue
+        d = gap(s, nxt)
+        if i > 0 and st[i - 1].kind == "lin" and st[i - 1].frame == s.frame:
+            d = min(d, gap(st[i - 1], s))
+        out[i] = min(cs.blend_m, 0.4 * d)
+    return out
 
 
-def _cnt(cs) -> int:
-    """FANUC CNT for the blend radius: 5 mm -> CNT50 (v1's value), at most CNT100."""
-    return int(min(100, max(1, round(cs.blend_m * 1000 * 10))))
+def _cnt(r: float) -> int:
+    """FANUC CNT for a blend radius: 5 mm -> CNT50 (v1's value), at most CNT100."""
+    return int(min(100, max(1, round(r * 1000 * 10))))
 
 
-def _zone(cs) -> str:
-    mm = cs.blend_m * 1000
-    return f"z{min(ABB_ZONES[1:], key=lambda z: abs(z - mm))}"
+def _zone(r: float) -> str:
+    """The largest predefined ABB zone within radius ``r``; fine when below 1 mm."""
+    mm = r * 1000
+    z = [z for z in ABB_ZONES[1:] if z <= mm + 1e-9]
+    return f"z{z[-1]}" if z else "fine"
 
 
 def _ur_pose(T: np.ndarray) -> str:
@@ -195,7 +223,7 @@ def _urscript(st, frames, coord, tool, cs, name) -> str:
     vj, aj = cs.joint_speed, cs.joint_acc
     bl = blends(st, cs, coord)
     for i, s in enumerate(st):
-        r = f", r={cs.blend_m:.3f}" if bl[i] else ""
+        r = f", r={bl[i]:.4f}" if bl[i] > 0 else ""
         if s.kind == "skip":
             lines.append(f"  # skipped ({s.note}): no joint solution, {s.issue}")
             continue
@@ -239,7 +267,7 @@ def _fanuc(st, frames, coord, tool, cs, name) -> str:
     uf = None
     bl = blends(st, cs, coord)
     for i, s in enumerate(st):
-        term = f"CNT{_cnt(cs)}" if bl[i] else "FINE"
+        term = f"CNT{_cnt(bl[i])}" if bl[i] > 0 else "FINE"
         if s.kind == "skip":
             body.append(f"   ! skipped ({s.note}): no joint solution, {s.issue} ;")
             continue
@@ -319,7 +347,7 @@ def _rapid(st, frames, coord, tool, cs, name) -> str:
     vp = f"[{cs.process_speed * 1000:.0f},500,5000,1000]"
     bl = blends(st, cs, coord)
     for i, s in enumerate(st):
-        zone = _zone(cs) if bl[i] else "fine"
+        zone = _zone(bl[i])
         if s.kind == "skip":
             body.append(f"    ! skipped ({s.note}): no joint solution, {s.issue}")
             continue

@@ -77,23 +77,33 @@ def test_blending_and_project_speeds(built, tmp_path):
     doc = copy.deepcopy(doc)
     assert doc.get("cycle").blend_m == pytest.approx(0.005)
     doc.set("cycle", doc.get("cycle").model_copy(update={"process_speed": 0.2}))
+    import numpy as np
+
+    from core.robot_program import blends, steps
+    from doc.cycle import cycle_settings
+
+    st, _frames, coord = steps(out.plan, doc.carrier(), doc.T_world_part())
+    cs = cycle_settings(doc)
+    r = blends(st, cs, coord)
+    assert sum(x > 0 for x in r) > len(st) // 3
+    for k, (s, x) in enumerate(zip(st, r, strict=True)):
+        if x == 0:
+            continue
+        nxt = st[k + 1]
+        assert s.kind == nxt.kind == "lin" and s.src == nxt.src == ""  # surface moves only
+        gap = np.linalg.norm(np.asarray(s.T)[:3, 3] - np.asarray(nxt.T)[:3, 3])
+        assert x <= 0.005 + 1e-12 and x <= 0.4 * gap + 1e-12  # within the point spacing
+    assert r[-1] == 0
     ur = export_program(doc, out, "urscript", tmp_path).read_text(encoding="utf-8")
-    moves = [
-        ln.strip() for ln in ur.splitlines() if ln.strip().startswith(("movel(", "movej(", "rso_carrier("))
-    ]
-    assert any("v=0.200" in m for m in moves if m.startswith("movel("))
-    for a, b in zip(moves, moves[1:], strict=False):
-        if a.startswith("movel(") and b.startswith("movel("):
-            assert "r=0.005" in a, a
-        elif a.startswith("move") and a[:6] != b[:6]:
-            assert "r=" not in a, (a, b)  # exact before a change of move kind / a carrier move
-    assert "r=" not in moves[-1]
+    assert any("v=0.200" in m for m in _moves(ur, "movel("))
+    assert ur.count(", r=") == sum(x > 0 for x in r)
+    assert "r=" not in _moves(ur, "move")[-1]
     fanuc = export_program(doc, out, "fanuc", tmp_path).read_text(encoding="utf-8")
-    lin = [m for m in _moves(fanuc, "L P[")]
-    assert lin and any("CNT50" in m for m in lin) and "FINE" in lin[-1]
+    lin = _moves(fanuc, "L P[")
+    assert sum("CNT" in m for m in lin) == sum(x > 0 for x in r) and "FINE" in lin[-1]
     rapid = export_program(doc, out, "rapid", tmp_path).read_text(encoding="utf-8")
     ml = _moves(rapid, "MoveL")
-    assert any(", z5," in m for m in ml) and ", fine," in ml[-1]
+    assert any(", z" in m for m in ml) and ", fine," in ml[-1]
 
     doc.set("cycle", doc.get("cycle").model_copy(update={"blend_m": 0.0}))
     ur0 = export_program(doc, out, "urscript", tmp_path).read_text(encoding="utf-8")
