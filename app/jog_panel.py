@@ -1,7 +1,8 @@
 """Jog panel, like a teach pendant (ported from the v1 Qt prototype ``proto/qt_viewer/jog.py``):
 
 - the arm per joint, or its TCP along / about the axes of the world, the robot base or the tool;
-  - / + buttons that keep jogging while held, steps in mm / deg;
+  - / + buttons: *Continuous* moves while held at the chosen speed (% of 250 mm/s, 45 deg/s);
+    *Step* moves one increment (mm / deg) per click;
 - the external axis (rail / gantry / mobile base / lift): a slider per axis;
 - *Home* goes back to the saved home; *Set as home* saves the current joints (one undo step).
 
@@ -13,7 +14,7 @@ needs a configuration change is refused with the reason.
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -35,6 +36,8 @@ from doc.commands import SetItem
 FRAMES = ("Joint", "World", "Robot base", "Tool")
 AXIS_TEXT = {"s": "Rail", "x": "X", "y": "Y", "yaw": "Heading", "lift": "Lift"}
 SLIDER_STEPS = 1000
+TICK_S = 0.040  # continuous jog: one move every 40 ms while a button is held
+FULL_SPEED = {"move": 0.25, "turn": np.radians(45.0), "joint": np.radians(45.0)}  # at 100 %
 
 
 class JogPanel(QWidget):
@@ -51,6 +54,25 @@ class JogPanel(QWidget):
         self.frame.setToolTip("Jog each joint, or move the tool point along the axes of this frame.")
         self.frame.currentTextChanged.connect(self._frame_changed)
         f.addRow("Frame", self.frame)
+        self.mode = QComboBox()
+        self.mode.addItems(["Continuous", "Step"])
+        self.mode.setToolTip("Continuous: moves while a button is held. Step: one increment per click.")
+        self.mode.currentTextChanged.connect(lambda _t: self._mode_changed())
+        f.addRow("Mode", self.mode)
+        self.speed = QSlider(Qt.Orientation.Horizontal)
+        self.speed.setRange(1, 100)
+        self.speed.setValue(25)
+        self.speed_label = QLabel()
+        self.speed.valueChanged.connect(lambda v: self.speed_label.setText(f"{v} %"))
+        self.speed.setToolTip("Jog speed: 100 % = 250 mm/s along, 45 deg/s about an axis or per joint.")
+        sp = QHBoxLayout()
+        sp.addWidget(self.speed, 1)
+        sp.addWidget(self.speed_label)
+        self.speed_row = QWidget()
+        self.speed_row.setLayout(sp)
+        sp.setContentsMargins(0, 0, 0, 0)
+        f.addRow("Speed", self.speed_row)
+        self.speed_label.setText("25 %")
         self.step = QDoubleSpinBox()
         self.step.setRange(0.1, 1000)
         self.step.setValue(10)
@@ -66,18 +88,26 @@ class JogPanel(QWidget):
         self.joint_step.setValue(5)
         self.joint_step.setSuffix(" °")
         f.addRow("Joint step", self.joint_step)
+        self._form = f
+        self._timer = QTimer(self)
+        self._timer.setInterval(round(TICK_S * 1000))
+        self._timer.timeout.connect(self._tick)
+        self._held: tuple[int, int] | None = None
         grid = QGridLayout()
-        self.row_labels, self.readouts = [], []
+        self.row_labels, self.readouts, self.buttons = [], [], []
         for k in range(6):
             lab = QLabel()
             grid.addWidget(lab, k, 0)
+            pair = []
             for col, sign, text in ((1, -1, "−"), (3, +1, "+")):
                 b = QPushButton(text)
-                b.setAutoRepeat(True)  # keeps jogging while held
-                b.setAutoRepeatInterval(120)
                 b.setFixedWidth(36)
-                b.clicked.connect(lambda _=False, k=k, s=sign: self.jog(k, s))
+                b.pressed.connect(lambda k=k, s=sign: self._pressed(k, s))
+                b.released.connect(self.stop)
+                b.clicked.connect(lambda _=False, k=k, s=sign: self._clicked(k, s))
                 grid.addWidget(b, k, col)
+                pair.append(b)
+            self.buttons.append(pair)
             r = QLabel()
             r.setMinimumWidth(80)
             r.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -103,6 +133,56 @@ class JogPanel(QWidget):
         lay.addWidget(self.axis_box)
         lay.addStretch(1)
         self._frame_changed()
+        self._mode_changed()
+
+    # --- speed / step ----------------------------------------------------------------------------
+
+    def continuous(self) -> bool:
+        return self.mode.currentText() == "Continuous"
+
+    def _mode_changed(self) -> None:
+        cont = self.continuous()
+        self.stop()
+        for wdg, show in (
+            (self.speed_row, cont),
+            (self.step, not cont),
+            (self.turn, not cont),
+            (self.joint_step, not cont),
+        ):
+            wdg.setVisible(show)
+            lab = self._form.labelForField(wdg)
+            if lab is not None:
+                lab.setVisible(show)
+
+    def tick_amount(self, k: int) -> float:
+        """How far one continuous tick moves axis ``k`` (m, or rad) at the chosen speed."""
+        kind = "joint" if self.frame.currentText() == "Joint" else ("move" if k < 3 else "turn")
+        return FULL_SPEED[kind] * self.speed.value() / 100 * TICK_S
+
+    def start(self, k: int, sign: int) -> None:
+        """Continuous jog of axis ``k`` in direction ``sign`` until stop()."""
+        self._held = (k, sign)
+        self._tick()
+        self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+        self._held = None
+
+    def _tick(self) -> None:
+        if self._held is None:
+            return
+        k, sign = self._held
+        if not self.jog(k, sign, self.tick_amount(k)):
+            self.stop()  # a limit or the reach: stop rather than retry every tick
+
+    def _pressed(self, k: int, sign: int) -> None:
+        if self.continuous():
+            self.start(k, sign)
+
+    def _clicked(self, k: int, sign: int) -> None:
+        if not self.continuous():
+            self.jog(k, sign)
 
     # --- state ------------------------------------------------------------------------------
 
@@ -166,7 +246,8 @@ class JogPanel(QWidget):
         self.update_readout()
         return True
 
-    def jog(self, k: int, sign: int) -> bool:
+    def jog(self, k: int, sign: int, amount: float | None = None) -> bool:
+        """Move axis ``k`` by ``amount`` (m or rad) in direction ``sign``; None: the step boxes."""
         r = self.robot()
         if r is None:
             self.w.say("Choose a robot first (Setup panel).")
@@ -176,7 +257,7 @@ class JogPanel(QWidget):
         if frame == "Joint":
             if k >= r.nq:
                 return False
-            new = q[k] + sign * np.radians(self.joint_step.value())
+            new = q[k] + sign * (np.radians(self.joint_step.value()) if amount is None else amount)
             if not r.lower[k] - 1e-9 <= new <= r.upper[k] + 1e-9:
                 self.w.say(f"cannot jog: J{k + 1} would leave its limits")
                 return False
@@ -184,8 +265,9 @@ class JogPanel(QWidget):
             return self._go(q)
         T = self.T_world_tcp()
         F = {"World": np.eye(4), "Robot base": self.w.view.T_base(), "Tool": T}[frame]
-        amount = sign * (self.step.value() / 1000 if k < 3 else np.radians(self.turn.value()))
-        T_new = jog_pose(T, F[:3, :3], AXES[k], amount)
+        if amount is None:
+            amount = self.step.value() / 1000 if k < 3 else np.radians(self.turn.value())
+        T_new = jog_pose(T, F[:3, :3], AXES[k], sign * amount)
         if self._ik is None or self._ik_of is not r:
             from core.ik import make_ik
 

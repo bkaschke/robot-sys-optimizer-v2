@@ -17,7 +17,7 @@ _light: dict = {}
 def saved_dark() -> bool:
     from app.graphics import store
 
-    return str(store().value(KEY, "false")).lower() in ("1", "true")
+    return str(store().value(KEY, "true")).lower() in ("1", "true")  # dark unless turned off
 
 
 def save_dark(on: bool) -> None:

@@ -52,3 +52,23 @@ def test_build_play_export(win, tmp_path):
         QtCommand(SetItem(win.doc, "targets", t.model_copy(update={"points": t.points[:-1]}), "x"))
     )
     assert p.out is None and p.table.rowCount() == 0 and not p.path_view.actors
+
+
+def test_collision_checker_ready_after_build(win, monkeypatch):
+    """Phase 17: the playback collision checker is made with the paths (in the build job), not
+    the first time playback reaches a collision (a pause of seconds mid-playback)."""
+    import app.paths_panel as pp
+
+    real = pp.build_paths
+
+    def with_collision(*a, **k):
+        out = real(*a, **k)
+        out.plan.samples[len(out.plan.samples) // 2].issue = "collision"
+        return out
+
+    monkeypatch.setattr(pp, "build_paths", with_collision)
+    win.plan.preset.setCurrentIndex(win.plan.preset.findData("quick"))
+    assert win.plan.run(block=True)
+    p = win.paths
+    assert p.build(block=True)
+    assert p._chk is not None

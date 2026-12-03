@@ -45,7 +45,7 @@ def _fake(monkeypatch):
 def test_study_table_and_open(win, tmp_path, monkeypatch):
     _fake(monkeypatch)
     sp = win.study
-    sp.add_mandrels()
+    sp.add_parts(sorted((ROOT / "assets" / "parts" / "mandrels").glob("*.stl")))
     assert sp.parts.count() == 4
     sp.set_choice(tools=["orbital_sander", "scanner"], axes=["rail", "gantry"])
     assert sp.spec().tools == ["orbital_sander", "scanner"] and len(sp.spec().axes) == 2

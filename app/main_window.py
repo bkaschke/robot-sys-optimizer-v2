@@ -54,6 +54,19 @@ def examples() -> list[Path]:
     )
 
 
+def _scrolled(panel):
+    """``panel`` in a frameless scroll area: a panel taller than its dock scrolls instead of being
+    squeezed or cut off (Advanced mode, small screens)."""
+    from PySide6.QtWidgets import QFrame, QScrollArea
+
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(panel)
+    return area
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -107,10 +120,13 @@ class MainWindow(QMainWindow):
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(title)
-            dock.setWidget(w)
+            dock.setWidget(w if title == "Model" else _scrolled(w))  # user: settings cut off
             dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
             self.addDockWidget(area, dock)
             self.docks[title] = dock
+        from PySide6.QtWidgets import QTabWidget
+
+        self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas, QTabWidget.TabPosition.North)
         self.tabifyDockWidget(self.docks["Targets"], self.docks["Setup"])
         self.tabifyDockWidget(self.docks["Setup"], self.docks["Jog"])
         self.tabifyDockWidget(self.docks["Jog"], self.docks["Plan"])
@@ -138,6 +154,9 @@ class MainWindow(QMainWindow):
         self._menus()
         name, gs = load_settings()
         self.view.apply_graphics(gs)
+        from app.graphics import load_target_scale
+
+        self.view.target_scale = load_target_scale()
         self._mark_preset(name)
         from app.theme import saved_dark
 

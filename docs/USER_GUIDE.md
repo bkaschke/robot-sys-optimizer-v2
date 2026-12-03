@@ -133,6 +133,8 @@ These panels are for placing and comparing by hand:
   defaults* puts them back) and the speeds the cycle time uses (joint speed / acceleration / jerk,
   process and approach speed, carrier and lift speed, settle time per stop). Saved with the project.
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
+  *Mode*: **Continuous** moves while a - / + button is held, at the *Speed* (100 % = 250 mm/s
+  along an axis, 45°/s about one or per joint); **Step** moves one increment (mm / °) per click.
 - **Plan** panel ▸ *Optimizer*: *Quick (cost based, no refinement)*, *Cost based (refined, zoned)*,
   *Rule based*, *Check only* (from where the base is now), and the two *Tool design* versions (see
   above). Only the settings the chosen optimizer uses are shown: the Costs for the cost-based ones
@@ -191,7 +193,7 @@ this robot*) to put it, with its plans, into the project — one undo step.
 
 The **Studies** panel runs one setup over many cases: **parts × end effectors × axis types**.
 
-1. Add parts (*Add parts...*, or *Add mandrels* for the shipped examples), tick the end effectors
+1. Add parts (*Add parts...*; the shipped examples are in `assets/parts/mandrels`), tick the end effectors
    and axis types. The panel shows how many runs that makes and about how long they take.
 2. *Run study...* asks for a folder. Runs go in parallel (*Runs at once*, set from this PC's cores
    and free memory). Cancel stops the runs not yet started.
@@ -214,7 +216,15 @@ the finished runs and does the rest (also after a crash).
 
 ## Graphics
 
-**Dark mode**: View ▸ Dark mode (Ctrl+Shift+D) darkens the panels and the 3D view; it is remembered.
+**Dark mode** is on by default: View ▸ Dark mode (Ctrl+Shift+D) switches it; it is remembered.
+
+**Target size**: View ▸ Graphics ▸ *Settings...* ▸ *Target size* (100 % follows the part's size).
+
+**Unreached points** of the plan shown are **magenta**. In Advanced mode they are coloured by why
+no stop reaches them: magenta out of reach, orange a joint limit, cyan a singularity, red a
+collision.
+
+**Panels** scroll when they are taller than the window; their tabs are along the top.
 
 View ▸ Graphics: *Performance*, *Balanced* or *Quality*, or *Settings...* for the switches behind
 them (anti-aliasing, ambient occlusion, shadows, feature edges, transparency quality, simplified

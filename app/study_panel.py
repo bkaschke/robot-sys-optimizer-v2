@@ -31,7 +31,6 @@ from doc import study as st
 from doc.plan import LABELS, PRESETS
 
 ROOT = Path(__file__).resolve().parents[1]
-MANDRELS = ROOT / "assets" / "parts" / "mandrels"
 PART_TYPES = "Parts (*.step *.stp *.stl *.obj *.ply)"
 HEADERS = (
     "Run",
@@ -115,7 +114,6 @@ class StudyPanel(QWidget):
         row = QHBoxLayout()
         for label, fn in (
             ("Add parts...", lambda: self.add_parts()),
-            ("Add mandrels", self.add_mandrels),
             ("Remove", self._remove_part),
         ):
             b = QPushButton(label)
@@ -225,9 +223,6 @@ class StudyPanel(QWidget):
             self.parts.addItem(it)
             have.add(p)
         self._count()
-
-    def add_mandrels(self) -> None:
-        self.add_parts(sorted(MANDRELS.glob("*.stl")))
 
     def _remove_part(self) -> None:
         r = self.parts.currentRow()

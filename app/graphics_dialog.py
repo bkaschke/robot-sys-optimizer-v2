@@ -61,6 +61,17 @@ class GraphicsDialog(QDialog):
             c.toggled.connect(lambda _on: self._changed())
             self.switches[key] = c
             f.addRow(c)
+        from PySide6.QtWidgets import QSpinBox
+
+        self._old_scale = window.view.target_scale
+        self.target_size = QSpinBox()
+        self.target_size.setRange(25, 1000)
+        self.target_size.setSingleStep(25)
+        self.target_size.setSuffix(" %")
+        self.target_size.setValue(round(self._old_scale * 100))
+        self.target_size.setToolTip("Size of the target markers on the part (100 % follows the part's size).")
+        self.target_size.valueChanged.connect(lambda v: self.w.view.set_target_scale(v / 100))
+        f.addRow("Target size", self.target_size)
         lay.addLayout(f)
         row = QHBoxLayout()
         b = QPushButton("Measure frame rate")
@@ -119,9 +130,14 @@ class GraphicsDialog(QDialog):
         name = self.preset.currentText()
         self.w.view.apply_graphics(gs)
         save_settings(name, gs)
+        from app.graphics import save_target_scale
+
+        save_target_scale(self.target_size.value() / 100)
         self.w._mark_preset(name)
         super().accept()
 
     def reject(self) -> None:
         self.w.view.apply_graphics(self._old)
+        if self.w.view.target_scale != self._old_scale:
+            self.w.view.set_target_scale(self._old_scale)
         super().reject()
