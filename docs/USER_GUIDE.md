@@ -17,11 +17,19 @@ walkthrough* highlights the next thing to do.
   as tabs: Quote, Plan, Paths, Builder, ...). One toolbar holds the views and the Orbit / Face
   mouse tools.
 - **Right-click** an item in the model tree for *Properties...* (its position and a summary, in a
-  window that stays open and follows the items you pick) and *Show* / *Hide*.
+  window that stays open and follows the items you pick) and *Show* / *Hide*; for a drawn item also
+  *Opacity...*, and for the part, the robot (base) and the tool (TCP) *Show coordinate frame* and
+  *Frame size...* (red x, green y, blue z; the tool's frame follows the robot). View ▸ *World
+  coordinate frame* shows the world's. These view settings are saved with the project.
+- **Moving things**: select the part or a stay-out / speed zone (under *Stay-out zones*) in the
+  model tree and drag the handle in the view: an arrow moves it along that world axis, a ring
+  turns it. Moves snap to 10 mm / 5° (View ▸ *Snap moves* switches it); each drag is one undo
+  step. Exact values: *Properties...*.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner
-  to look from that side; the part under the mouse lights up first. The zoom stays.
+  to look from that side; the part under the mouse lights up first. Drag the cube to orbit the
+  view. The zoom stays.
 - Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
 
 ## Quote
