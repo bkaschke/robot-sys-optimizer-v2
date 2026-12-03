@@ -92,12 +92,49 @@ class PropertiesPanel(QWidget):
         self.summary.setText(self._summary(k, value))
 
     def _summary(self, k: str, value) -> str:
-        if value is None:
+        """What the item is, in a few lines (review round 2026-12-02: every tree row has some)."""
+        doc = self.doc
+        top = k.split("/", 1)[0]
+        if top == "studies":
+            n = len(doc.get("results"))
+            return f"{n} plan(s), best first. Click one to show it; right-click to build its paths."
+        if top == "study":
+            return self._plan_summary(k.split("/", 1)[1])
+        if top == "overlays":
+            return "What is drawn on the part for the plan selected above (tick to show)."
+        if top == "overlay":
+            return {
+                "overlay/cov": "The part painted by the stop that covers each area (right-click: colour by).",
+                "overlay/markers": "A numbered disc on the floor at each stop.",
+                "overlay/ghosts": "A see-through robot at every stop at once.",
+                "overlay/envelope": "Where the robot reaches from each stop.",
+                "overlay/base_map": "How good each floor position is for the robot base.",
+            }.get(k, "")
+        if value is None or (top == "part" and doc.project.part is None):
             return "Not set."
+        if k == "part":
+            m = doc.part_mesh()
+            ex = m.extents * 1000
+            name = doc.project.part.mesh.replace("\\", "/").rsplit("/", 1)[-1]
+            return (
+                f"{name}: {ex[0]:.0f} x {ex[1]:.0f} x {ex[2]:.0f} mm, {len(m.faces)} triangles "
+                f"(file units: {doc.project.part.units})."
+            )
+        if k == "targets":
+            return f"{len(value.points)} points in {len(value.groups)} group(s)."
         if k.startswith("targets/"):
             name = k.split("/", 1)[1]
-            n = sum(1 for p in self.doc.get("targets").points if p.group == name)
-            return f"{n} points."
+            n = sum(1 for p in value.points if p.group == name)
+            g = next((g for g in value.groups if g.name == name), None)
+            if g is None:
+                return f"{n} points."
+            so = getattr(g, "standoff_m", None)
+            so_txt = f", stand-off {so[0] * 1000:.0f}-{so[1] * 1000:.0f} mm" if so else ""
+            return f"{n} points; tool may tilt {getattr(g, 'tilt_deg', 0):g}°{so_txt}."
+        if k == "robot":
+            r = doc.robot_model()
+            nq = f", {r.nq} joints" if r is not None else ""
+            return f"{value.name or value.urdf}{nq}."
         if k == "axis":
             b = value
             return (
@@ -106,10 +143,26 @@ class PropertiesPanel(QWidget):
                 else f"{b.carrier}: travel {b.joints.model_dump(exclude_none=True)}"
             )
         if k == "tool":
-            return f"{value.name}: {len(value.tcps)} TCP(s)."
+            tcps = ", ".join(c.name for c in value.tcps)
+            return (
+                f"{value.name}: {len(value.tcps)} TCP(s) ({tcps}); process {getattr(value, 'process', '-')}."
+            )
         if k == "stayouts":
-            return f"{len(value)} zone(s)."
-        return ""
+            return f"{len(value)} zone(s). Right-click: opacity."
+        return k
+
+    def _plan_summary(self, key: str) -> str:
+        doc = self.doc
+        sol = next((s for s in doc.get("results") if s.key == key), None)
+        if sol is None:
+            return "Not found."
+        n = len(doc.get("targets").points)
+        changed = doc.out_of_date(key)
+        state = "up to date" if not changed else ("from v1" if changed == ["v1"] else "out of date")
+        return (
+            f"{sol.label or key}: {len(sol.stations)} stop(s), {len(sol.assignment)} of {n} points "
+            f"reached, cost {sol.cost:.3f}; {state}."
+        )
 
     def _changed(self, _v: float) -> None:
         k, doc = self.item, self.doc

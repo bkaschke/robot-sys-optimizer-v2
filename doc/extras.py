@@ -76,11 +76,21 @@ class CollisionGeometry(_Item):
     bodies: dict[str, BodyGeom] = Field(default_factory=dict)
 
 
+class ViewState(_Item):
+    """How the items are drawn (review round 2026-12-02), saved with the project; not a plan
+    input. ``opacity``: drawn item -> factor on its normal opacity (0..1); ``frames``: "world",
+    "part", "robot" (base), "tool" (TCP) -> axis length (m) of its coordinate frame (absent: hidden)."""
+
+    opacity: dict[str, float] = Field(default_factory=dict)
+    frames: dict[str, float] = Field(default_factory=dict)
+
+
 EXTRAS: dict[str, type[_Item]] = {
     "changer": ChangerSettings,
     "feedback": Feedback,
     "markers": MarkerSettings,
     "cycle": CycleSpeeds,
     "collision": CollisionGeometry,
+    "view": ViewState,
 }
 PLAN_INPUTS = ("changer", "feedback")  # extras a plan depends on

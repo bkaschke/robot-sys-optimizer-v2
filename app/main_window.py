@@ -107,8 +107,10 @@ class MainWindow(QMainWindow):
         self.tree.item_selected.connect(self._tree_selected)
         self.tree.properties_requested.connect(self.show_properties)
         self.tree.overlays = self.plan.overlay_rows
+        from app.view_menu import view_actions
+
         self.tree.extra_actions = lambda item_id: (
-            collision_actions(self, item_id) + self.plan.tree_actions(item_id)
+            view_actions(self, item_id) + collision_actions(self, item_id) + self.plan.tree_actions(item_id)
         )
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
@@ -227,6 +229,10 @@ class MainWindow(QMainWindow):
             self.preset_group.addAction(a)
         g.addSeparator()
         self._act(g, "&Settings...", self.graphics_settings)
+        self.world_frame_action = self._act(
+            v, "&World coordinate frame", lambda on: self.set_frame("world", 0.5 if on else None)
+        )
+        self.world_frame_action.setCheckable(True)
         self.legend_action = self._act(v, "Colour &key", lambda on: self.view.legend.setVisible(on))
         self.legend_action.setCheckable(True)
         self.legend_action.setChecked(True)
@@ -450,8 +456,38 @@ class MainWindow(QMainWindow):
         self.paths.clear()
         self.real.refresh()
 
+    def set_opacity(self, item: str, factor: float) -> None:
+        """Opacity of a drawn item as a factor on its normal one (one undo step, saved)."""
+        from app.undo import QtCommand
+        from doc.commands import SetItem
+
+        st = self.doc.get("view")
+        op = dict(st.opacity)
+        if factor >= 0.999:
+            op.pop(item, None)
+        else:
+            op[item] = round(max(0.0, float(factor)), 3)
+        new = st.model_copy(update={"opacity": op})
+        self.undo_stack.push(QtCommand(SetItem(self.doc, "view", new, f"Opacity of {item}")))
+
+    def set_frame(self, name: str, size: float | None) -> None:
+        """Show coordinate frame ``name`` with axes ``size`` m long; None hides it (one undo step)."""
+        from app.undo import QtCommand
+        from doc.commands import SetItem
+
+        st = self.doc.get("view")
+        fr = dict(st.frames)
+        if size is None:
+            fr.pop(name, None)
+        else:
+            fr[name] = float(size)
+        text = f"{'Hide' if size is None else 'Show'} {name} frame"
+        self.undo_stack.push(QtCommand(SetItem(self.doc, "view", st.model_copy(update={"frames": fr}), text)))
+
     def _doc_changed(self, item: str) -> None:
         self.view.refresh(item)
+        if item == "view":
+            self.world_frame_action.setChecked("world" in self.doc.get("view").frames)
         if item == "part":
             self.tools.document_changed()
         if item in ("targets", "features", "part"):

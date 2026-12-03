@@ -56,6 +56,8 @@ class Viewport(QWidget):
         self.actors: dict[str, list] = {k: [] for k in DRAWN}
         self.isolated = False  # the project's items hidden (Builder workspace)
         self.target_scale = 1.0  # target marker size factor (View > Graphics > Settings)
+        self.frame_actors: dict[str, list] = {}  # coordinate frames shown: name -> 3 arrow actors
+        self._T_world_flange = None
         self._edges_actor = None  # feature edges of the part (graphics settings)
         self.visible: dict[str, bool] = dict.fromkeys(DRAWN, True)
         self.graphics: GraphicsSettings = PRESETS["Balanced"]
@@ -76,8 +78,10 @@ class Viewport(QWidget):
     def set_document(self, doc) -> None:
         self.doc = doc
         self.q = self.axis_v = self.target_colors = self.base_T = None  # view state of one document
+        self._clear_frames()
         for k in DRAWN:
             self._draw(k)
+        self.apply_view_state()
         self._draw_floor()
         self.view("iso")
 
@@ -134,6 +138,9 @@ class Viewport(QWidget):
                 self._draw(k)
         elif item in DRAWN:
             self._draw(item)
+        elif item == "view":
+            self.apply_view_state()
+        self._pose_frames()
         self._sync_coverage()
         self.plotter.render()
 
@@ -212,6 +219,84 @@ class Viewport(QWidget):
         if doc is None:
             return
         getattr(self, f"_draw_{key}")(doc)
+        self._apply_opacity(key)
+        self._pose_frames()  # the part frame follows a moved part
+
+    # --- view settings per item (opacity, coordinate frames) ------------------------------------
+
+    def _view_state(self):
+        doc = self.doc
+        try:
+            return doc.get("view") if doc is not None else None
+        except KeyError:
+            return None
+
+    def _apply_opacity(self, key: str) -> None:
+        """The item's opacity factor (model tree > Opacity) on top of each actor's own opacity."""
+        st = self._view_state()
+        f = 1.0 if st is None else float(st.opacity.get(key, 1.0))
+        for a in self.actors.get(key, []):
+            base = getattr(a, "_rso_opacity", None)
+            if base is None:
+                base = a.GetProperty().GetOpacity()
+                a._rso_opacity = base
+            a.GetProperty().SetOpacity(base * f)
+
+    def apply_view_state(self) -> None:
+        """Opacity and coordinate frames from the document's view settings."""
+        for k in DRAWN:
+            self._apply_opacity(k)
+        self._clear_frames()
+        st = self._view_state()
+        if st is not None:
+            for name, size in st.frames.items():
+                self._add_frame(name, float(size))
+        self._pose_frames()
+        self.plotter.render()
+
+    def _clear_frames(self) -> None:
+        for acts in self.frame_actors.values():
+            for a in acts:
+                self.plotter.remove_actor(a, render=False)
+        self.frame_actors = {}
+
+    def _add_frame(self, name: str, size: float) -> None:
+        acts = []
+        for axis, color in ((0, "#ff3b30"), (1, "#34c759"), (2, "#0a84ff")):
+            d = np.zeros(3)
+            d[axis] = 1.0
+            arrow = pv.Arrow(start=(0, 0, 0), direction=d, scale=size, tip_length=0.18, shaft_radius=0.025)
+            acts.append(
+                self.plotter.add_mesh(arrow, color=color, reset_camera=False, render=False, pickable=False)
+            )
+        self.frame_actors[name] = acts
+
+    def frame_pose(self, name: str):
+        """World pose of coordinate frame ``name`` (world, part, robot base, tool TCP), or None."""
+        doc = self.doc
+        if doc is None:
+            return None
+        if name == "world":
+            return np.eye(4)
+        if name == "part":
+            return np.asarray(doc.T_world_part(), float) if doc.project.part is not None else None
+        if name == "robot":
+            return np.asarray(self.T_base(), float) if doc.robot_model() is not None else None
+        if name == "tool":
+            if self._T_world_flange is None:
+                return None
+            tm = doc.tool_model()
+            T_ft = tm.T_flange_tcp(tm.ee.tcps[0].name) if tm is not None and tm.ee.tcps else np.eye(4)
+            return self._T_world_flange @ T_ft
+        return None
+
+    def _pose_frames(self) -> None:
+        for name, acts in self.frame_actors.items():
+            T = self.frame_pose(name)
+            for a in acts:
+                a.SetVisibility(T is not None)
+                if T is not None:
+                    a.user_matrix = T
 
     @property
     def highlight_actor(self):
@@ -505,6 +590,8 @@ class Viewport(QWidget):
         T_world_flange = self.T_base() @ r.fk(q)
         for a, T_flange_link in getattr(self, "_tool_links", []):
             a.user_matrix = T_world_flange @ T_flange_link
+        self._T_world_flange = T_world_flange
+        self._pose_frames()  # the base and TCP frames follow the robot
 
     def _draw_robot(self, doc) -> None:
         self._robot_geo = None
