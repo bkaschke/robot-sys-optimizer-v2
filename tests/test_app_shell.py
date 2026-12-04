@@ -74,9 +74,19 @@ def test_out_of_date_studies(win):
     doc.record_study(sol)
     win.tree.rebuild()
     assert "Out of date" not in _study_items(win)[0].toolTip(0)
+    # an input that does not clear plans marks them out of date
+    from app.undo import QtCommand
+    from doc.commands import SetItem
+
+    opt = doc.get("optimizer")
+    win.undo_stack.push(QtCommand(SetItem(doc, "optimizer", opt.model_copy(update={"max_stations": 9}), "x")))
+    assert "optimizer" in _study_items(win)[0].toolTip(0)
+    win.undo_stack.undo()
+    assert "Out of date" not in _study_items(win)[0].toolTip(0)
+    # moving the part clears the plans (GitHub #6); undo brings them back
     win.tree.select("part")
     win.props.fields["x"].setValue(win.props.fields["x"].value() + 50.0)
-    assert "part" in _study_items(win)[0].toolTip(0)
+    assert _study_items(win) == []
     win.undo_stack.undo()
     assert "Out of date" not in _study_items(win)[0].toolTip(0)
 
