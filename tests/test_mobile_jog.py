@@ -52,6 +52,8 @@ def test_mobile_jog_panel(qtbot, monkeypatch):
         j.set_axis_value("x", 50.0)  # far past the old +-4 m
         assert j.axis_values()["x"] == pytest.approx(50.0)
         assert np.isclose(w.view.T_base()[0, 3] - j._carrier().T_world_base(j.axis_values())[0, 3], 0)
+        xs = [np.asarray(a.GetBounds())[[0, 1]].mean() for a in w.view.actors["axis"]]
+        assert max(xs) > 45.0  # the base bodies went with it, past the old limit
         j.set_axis_value("yaw", np.pi / 2)
         j.drive_step.setCurrentIndex(j.drive_step.findData(0.1))
         j.drive_frame.setCurrentText("Base")

@@ -63,6 +63,7 @@ def test_setup_panel_contour(qtbot, monkeypatch):
         assert type(sites(w.doc)).__name__ == "ContourSites"
         assert s.robot_side["back"].isChecked() and s.standoff_max.value() == pytest.approx(500)
         assert w.view.band_actor is not None
+        assert w.view.band_actor not in w.view.actors["axis"]  # not a carrier body (playback, red)
         w.undo_stack.undo()
         w.undo_stack.undo()
         assert w.doc.get("axis") == orig

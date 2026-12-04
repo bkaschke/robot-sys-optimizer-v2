@@ -223,6 +223,8 @@ class Viewport(QWidget):
 
     def _draw(self, key: str) -> None:
         self._clear(key)
+        if key == "axis":
+            self._remove_band()
         doc = self.doc
         if doc is None:
             return
@@ -636,8 +638,10 @@ class Viewport(QWidget):
         if c.kind == "static":  # a pedestal / riser: carriage bodies under the fixed robot base
             T = c.T_world_carriage({})
             return c._bodies("carriage", T) + c._bodies("lift", T)
-        v = c.clip(self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
-        return c.moving_bodies(v) + c.static_bodies()
+        from doc.mobile_jog import free_clip
+
+        v = free_clip(c, self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
+        return c.moving_bodies(v) + c.static_bodies()  # a mobile base: no x / y limits (GitHub #4)
 
     def set_axis(self, values: dict | None) -> None:
         self.base_T = None  # jogging the axis ends a played path pose
@@ -739,14 +743,27 @@ class Viewport(QWidget):
             quads = band_quads(doc)
         except Exception:  # noqa: BLE001 - no part mesh yet: no band
             quads = []
-        self._band_actor = None
+        self._remove_band()
         if not quads:
             return
         pts = np.vstack([q for q, _s in quads])
         faces = np.hstack([[4, 4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 3] for i in range(len(quads))])
-        self._band_actor = self._add(
-            "axis", pv.PolyData(pts, faces=faces), None, color="#30a46c", opacity=0.35, pickable=False
+        # its own actor, not one of the carrier's bodies: playback moves those in place and
+        # colours them red in a collision
+        self._band_actor = self.plotter.add_mesh(
+            pv.PolyData(pts, faces=faces),
+            color="#30a46c",
+            opacity=0.35,
+            pickable=False,
+            reset_camera=False,
+            render=False,
         )
+
+    def _remove_band(self) -> None:
+        a = getattr(self, "_band_actor", None)
+        if a is not None:
+            self.plotter.remove_actor(a, render=False)
+        self._band_actor = None
 
     def _draw_targets(self, doc) -> None:
         pts = doc.get("targets").points
