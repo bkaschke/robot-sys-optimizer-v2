@@ -37,6 +37,8 @@ walkthrough* highlights the next thing to do.
   to look from that side; the part under the mouse lights up first. Drag the cube to orbit the
   view. The zoom stays. If the cube draws wrongly on your graphics card, tick *Simple view cube*
   (View ▸ Graphics settings): no highlight under the mouse, clicks and drags still work.
+- **Colour key** (View ▸ *Colour key*): click its title to collapse it to one row (*[+]* opens it);
+  right-click it to move it to another corner of the view. Both are remembered.
 - **Paths** (model tree, once paths are built): untick it, or right-click ▸ *Hide*, to hide the
   path preview; saved with the project.
 - **Delete the part**: right-click *Part* ▸ *Delete part...* (or select it and press Delete). Its
