@@ -230,11 +230,15 @@ class ViewLegend:
                 self.ren.AddViewProp(b)
                 self.boxes.append(b)
         self._place()
-        self.plotter.render()
+        if getattr(self.plotter, "ren_win", None) is not None:
+            self.plotter.render()
 
     def _place(self) -> None:
         """Put the title and the columns in the chosen corner (window size may have changed)."""
-        w, h = self.plotter.ren_win.GetSize()
+        rw = getattr(self.plotter, "ren_win", None)
+        if rw is None:  # the view is closing
+            return
+        w, h = rw.GetSize()
         if w <= 0 or h <= 0:
             return
         bw, bh = self.box_px()
