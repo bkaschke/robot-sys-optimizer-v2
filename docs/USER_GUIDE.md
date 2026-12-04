@@ -168,9 +168,15 @@ there could reach (reachability map, no collisions), the best position marked bl
 *Reach envelope at each stop* *(advanced)*: a see-through sphere per stop (robot reach plus the
 tool), a layout aid, not a safety assessment.
 
-*Stay-out and reduced-speed zones* (Setup panel): *Add box* makes a keep-out box (nothing may enter
-it); *Add speed zone* makes a yellow box where the robot moves at *Speed in the zone* % (it never
-blocks anything; a move ending inside takes 100 / speed % as long, and the cycle time counts it).
+*Stay-out and reduced-speed zones* (Setup panel): *Add box* / *Add cylinder* make a keep-out zone
+(nothing may enter it); *Add speed zone* makes a yellow box where the robot moves at *Speed in the
+zone* % (it never blocks anything; a move ending inside takes 100 / speed % as long, and the cycle
+time counts it). Under the list, the selected zone's **name**, **shape** (box or cylinder) and
+**sizes** in mm (length, width, height; a cylinder's diameter and height), also in the zone's
+Properties window. Select a zone in the model tree to get, besides the move handle, a small white
+**size handle on each face** (a cylinder: its side and top): drag one to move that face only (the
+opposite face stays), snapped to 10 mm like the move handle, never below 10 mm; one undo step per
+drag. A zone's height grows from the floor up.
 
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first

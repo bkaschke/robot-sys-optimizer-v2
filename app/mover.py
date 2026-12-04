@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from app.gizmo import Gizmo
+from app.size_handles import SizeHandles
 from app.undo import QtCommand
 from core.transforms import matrix_to_pose, pose_to_matrix, rpy_to_matrix
 from doc.commands import SetItem
@@ -24,6 +25,9 @@ class Mover:
         self.w = window
         self.item: str | None = None
         self.gizmo = Gizmo(window.view.plotter, self.drag, self.start, self.end, size=0.15)
+        # GitHub #16: a zone's faces, dragged to resize it
+        self.sizer = SizeHandles(window.view.plotter, self.size_drag, self.size_start, self.size_end)
+        self._z0 = None
         self._T0 = None
         self._n = 0
 
@@ -52,6 +56,7 @@ class Mover:
         """Place the handle on the item again (after an edit, undo, or the item gone)."""
         if self.item is not None and not self.movable(self.item):
             self.item = None
+        self._follow_sizes()
         if self.item is None:
             self.gizmo.set_visible(False)
         elif self.item == "tool":
@@ -62,6 +67,50 @@ class Mover:
             self.gizmo.set_pose(T)
             self.gizmo.set_visible(True)
         self.w.view.plotter.render()
+
+    def _zone_index(self) -> int | None:
+        if self.item is None or not self.item.startswith("stayouts/"):
+            return None
+        return int(self.item.split("/", 1)[1])
+
+    def _follow_sizes(self) -> None:
+        from doc.zones import face_handles
+
+        i = self._zone_index()
+        if i is None or self._z0 is not None and self._z0[1] is None:
+            self.sizer.set_handles([])
+            return
+        self.sizer.set_handles(face_handles(self.w.doc.get("stayouts")[i]))
+
+    # --- a zone's size (GitHub #16) ------------------------------------------------------------
+
+    def size_start(self, face: str) -> None:
+        i = self._zone_index()
+        self._n += 1
+        self._z0 = (i, self.w.doc.get("stayouts")[i]) if i is not None else None
+
+    def size_drag(self, face: str, amount: float) -> None:
+        """``amount`` since the press: m outwards along ``face``'s direction."""
+        from doc.zones import drag_face
+
+        if self._z0 is None:
+            return
+        snap = getattr(self.w, "snap_action", None)
+        if snap is None or snap.isChecked():
+            amount = round(amount / SNAP_M) * SNAP_M
+        i, z0 = self._z0
+        new = drag_face(z0, face, amount)
+        zones = list(self.w.doc.get("stayouts"))
+        if new != zones[i]:
+            zones[i] = new
+            text = f"Resize {new.name or 'zone'}"
+            self.w.undo_stack.push(
+                QtCommand(SetItem(self.w.doc, "stayouts", zones, text, merge=f"size-{i}-{self._n}"))
+            )
+        self.follow()
+
+    def size_end(self) -> None:
+        self._z0 = None
 
     def _follow_tool(self) -> None:
         from doc.tool_shape import drag_key

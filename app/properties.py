@@ -52,6 +52,12 @@ class PropertiesPanel(QWidget):
             form.addRow(label, s)
             self.fields[key] = s
         lay.addWidget(self.pose_box)
+        from app.zone_editor import ZoneEditor
+
+        # GitHub #16: a zone's name, shape and sizes
+        self.zone_editor = ZoneEditor(lambda: self.doc, undo_stack)
+        lay.addWidget(self.zone_editor)
+        self.zone_editor.hide()
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)  # copy values
@@ -79,6 +85,8 @@ class PropertiesPanel(QWidget):
         value = doc.get(top) if top in ("part", "robot", "tool", "axis", "stayouts", "targets") else None
         self.title.setText(f"<b>{k}</b><br>{TIPS.get(top, '')}")
         zone = self._zone(k)
+        self.zone_editor.setVisible(zone is not None)
+        self.zone_editor.set_index(int(k.split("/", 1)[1]) if zone is not None else None)
         if zone is not None or (top in ("part", "robot") and value is not None and k == top):
             pose = zone.pose if zone is not None else getattr(value, _pose_field(top))
             vals = {
