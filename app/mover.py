@@ -41,6 +41,15 @@ class Mover:
             return doc.project.part is not None
         if item_id == "tool":
             return doc.tool_model() is not None and doc.robot_model() is not None
+        b = doc.get("axis")
+        if item_id == "robot":  # the base on a static mount (on an axis: the axis moves it)
+            return doc.get("robot") is not None and b.mode != "movable"
+        if item_id == "axis":  # the rail / gantry frame, or a mobile base driven (not saved)
+            return (
+                doc.get("robot") is not None
+                and b.mode == "movable"
+                and b.carrier in ("rail", "gantry", "mobile")
+            )
         if item_id.startswith("stayouts/"):
             i = int(item_id.split("/", 1)[1])
             zones = doc.get("stayouts")
@@ -62,6 +71,8 @@ class Mover:
         elif self.item == "tool":
             self._follow_tool()
         else:
+            mobile = self._mobile()
+            self.gizmo.set_axes((True, True, not mobile), (not mobile, not mobile, True))
             T = np.eye(4)
             T[:3, 3] = self.T_item()[:3, 3]
             self.gizmo.set_pose(T)
@@ -135,10 +146,21 @@ class Mover:
 
     # --- the item's pose ------------------------------------------------------------------------
 
+    def _mobile(self) -> bool:
+        return self.item == "axis" and self.w.doc.get("axis").carrier == "mobile"
+
     def T_item(self) -> np.ndarray:
         doc = self.w.doc
         if self.item == "part":
             return pose_to_matrix(doc.get("part").pose)
+        if self.item == "robot":
+            return pose_to_matrix(doc.get("robot").base_pose)
+        if self.item == "axis":
+            return (
+                np.asarray(self.w.view.T_base(), float)
+                if self._mobile()
+                else pose_to_matrix(doc.get("axis").pose)
+            )
         i = int(self.item.split("/", 1)[1])
         return pose_to_matrix(doc.get("stayouts")[i].pose)
 
@@ -146,6 +168,33 @@ class Mover:
         doc = self.w.doc
         pose = matrix_to_pose(T)
         merge = f"move-{self.item}-{self._n}"
+        if self._mobile():  # driven like the Jog pad: view state, no undo step
+            c = doc.carrier()
+            T_c = T @ np.linalg.inv(c.T_mount)
+            self.w.jog.set_axis_values(
+                {"x": T_c[0, 3], "y": T_c[1, 3], "yaw": float(np.arctan2(T_c[1, 0], T_c[0, 0]))}
+            )
+            return
+        if self.item == "robot":
+            r = doc.get("robot")
+            self.w.undo_stack.push(
+                QtCommand(
+                    SetItem(
+                        doc, "robot", r.model_copy(update={"base_pose": pose}), "Move robot base", merge=merge
+                    )
+                )
+            )
+            return
+        if self.item == "axis":
+            b = doc.get("axis")
+            self.w.undo_stack.push(
+                QtCommand(
+                    SetItem(
+                        doc, "axis", b.model_copy(update={"pose": pose}), f"Move {b.carrier}", merge=merge
+                    )
+                )
+            )
+            return
         if self.item == "part":
             new, item, text = doc.get("part").model_copy(update={"pose": pose}), "part", "Move part"
         else:

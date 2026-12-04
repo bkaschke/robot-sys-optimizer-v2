@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QToolBar,
     QVBoxLayout,
@@ -109,6 +110,7 @@ class MainWindow(QMainWindow):
         from app.mover import Mover
 
         self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
+        self.view.on_context = self._view_context  # right-click in the view (user, 2026-12-03)
         self.tree.item_selected.connect(self.mover.attach)
         self.tree.selection_cleared.connect(lambda: self.mover.attach(None))
         self.tools.points_changed.append(self._points_changed)
@@ -840,6 +842,84 @@ class MainWindow(QMainWindow):
         elif item_id.startswith("targets/"):
             self.targets.select_group(item_id.split("/", 1)[1])
             self.docks["Targets"].raise_()
+
+    # --- right-click in the 3D view (user, 2026-12-03) ------------------------------------------
+
+    def _view_context(self, x: int, y: int) -> None:
+        from PySide6.QtGui import QCursor
+
+        self.view_menu(self.view_item_at(x, y)).exec(QCursor.pos())
+
+    def view_item_at(self, x: int, y: int) -> str | None:
+        """The tree id under display point (x, y): a target point near the cursor first."""
+        from app.pick_tools import CLICK_PX
+        from doc.target_select import nearest
+
+        item = self.view.item_at(x, y)
+        if item in ("part", "targets") and self.doc is not None:
+            xy, front = self.tools.projected()
+            i = nearest(xy, (x, y), CLICK_PX, front)
+            if i is not None:
+                return f"point/{self.doc.get('targets').points[i].id}"
+        if item == "stops":
+            shown = getattr(self.plan, "_shown", None)
+            sols = self.doc.get("results") if self.doc is not None else []
+            return f"study/{sols[shown[0]].key}" if shown and shown[0] < len(sols) else None
+        return item
+
+    def view_menu(self, item: str | None) -> QMenu:
+        """The menu of a right-click in the view on ``item`` (None: empty space)."""
+        m = QMenu(self)
+        if item is None:
+            m.addAction("Fit view", lambda: self.view.view("fit"))
+            m.addAction("Show all", self.show_all)
+            return m
+        title = m.addAction(self._item_title(item))
+        title.setEnabled(False)
+        m.addSeparator()
+        m.addAction("Properties...", lambda: self.show_properties(item))
+        if self.mover.movable(item):
+            shown = self.mover.item == item and self.mover.gizmo.visible
+            m.addAction(
+                "Hide move handle" if shown else "Show move handle",
+                lambda: self.mover.attach(None if shown else item),
+            )
+        if item.startswith("point/"):
+            pid = int(item.split("/", 1)[1])
+
+            def delete():
+                self.tools.set_points({pid})
+                self.delete_selected_points()
+
+            m.addAction("Delete target", delete)
+        top = item if item.startswith("stayouts/") else item.split("/", 1)[0]
+        row = self.tree._items.get(top)
+        if row is not None and row.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+            m.addAction("Hide", lambda: self.tree.set_checked(top, False))
+        m.addAction("Select in model tree", lambda: self._select_in_tree(item))
+        return m
+
+    def _item_title(self, item: str) -> str:
+        if item.startswith("point/"):
+            return f"Target P{item.split('/', 1)[1]}"
+        if item.startswith("stayouts/"):
+            i = int(item.split("/", 1)[1])
+            z = self.doc.get("stayouts")[i]
+            return z.name or f"Zone {i + 1}"
+        if item.startswith("study/"):
+            return "Plan stop markers"
+        return {"axis": "External axis"}.get(item, item.capitalize())
+
+    def _select_in_tree(self, item: str) -> None:
+        if item.startswith("point/"):
+            self.tree.select_point(int(item.split("/", 1)[1]))
+        else:
+            self.tree.select(item)
+
+    def show_all(self) -> None:
+        for k, row in self.tree._items.items():
+            if row.flags() & Qt.ItemFlag.ItemIsUserCheckable and row.checkState(0) != Qt.CheckState.Checked:
+                self.tree.set_checked(k, True)
 
     def show_properties(self, item_id: str) -> None:
         """Right-click > Properties... in the model tree: the item's properties in a window that

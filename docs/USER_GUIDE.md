@@ -30,7 +30,12 @@ walkthrough* highlights the next thing to do.
   model tree and drag the handle in the view: an arrow moves it along that world axis, a ring
   turns it. Moves snap to 10 mm / 5° (View ▸ *Snap moves* switches it); each drag is one undo
   step. Exact values: *Properties...*. The handle goes when nothing is selected, on Esc or when a
-  plan runs; right-click the item ▸ *Show move handle* / *Hide move handle*.
+  plan runs; right-click the item ▸ *Show move handle* / *Hide move handle*. The handle also moves
+  the **robot base** on a fixed mount, the **rail / gantry** (where it is installed), and a
+  **mobile base** (that drives it like the Jog pad: not saved, no undo step).
+- **Right-click in the view** on a model (part, a target, robot, tool, external axis, a zone, a
+  stop marker): *Properties...*, *Show move handle*, *Hide*, *Select in model tree* (a target:
+  also *Delete target*); on empty space: *Fit view*, *Show all*. A right-drag still zooms.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner
