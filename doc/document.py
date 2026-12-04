@@ -94,6 +94,7 @@ class Document:
         self._extras = {k: self._check_extra(k, v) for k, v in (extras or {}).items()}
         self.revision = 0
         self.listeners: list[Callable[[str], None]] = []
+        self.note = ""  # a message for the user from the last edit (doc.commands: plans cleared)
         self._cache: dict[str, tuple[str, object]] = {}
 
     # --- items ------------------------------------------------------------------------------
@@ -130,6 +131,10 @@ class Document:
         self.revision += 1
         for fn in list(self.listeners):
             fn(item)
+
+    def take_note(self) -> str:
+        n, self.note = self.note, ""
+        return n
 
     def validate(self, values: dict) -> None:
         """Raise ``ValueError`` if setting these items (item -> value) would be refused; changes

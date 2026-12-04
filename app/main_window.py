@@ -536,6 +536,10 @@ class MainWindow(QMainWindow):
         self.undo_stack.push(QtCommand(SetItem(self.doc, "view", st.model_copy(update={"frames": fr}), text)))
 
     def _doc_changed(self, item: str) -> None:
+        if item == "results":
+            note = self.doc.take_note()
+            if note:
+                self.say(note)
         self.view.refresh(item)
         if item == "view":
             self.world_frame_action.setChecked("world" in self.doc.get("view").frames)
