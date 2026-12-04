@@ -45,6 +45,15 @@ walkthrough* highlights the next thing to do.
   in; each shows the part size it gives) and a custom scale. A STEP file brings its own units, so
   only the scale applies. Change them later with right-click *Part* ▸ *Units / scale...*: one undo
   step; the target points stay on the surface and plans are cleared.
+- **Targets in the tree**: each target group lists its points (P1, P2, ...; 200 at a time, the
+  last row lists more). Click a point: it lights up in the view, and Properties shows its x, y, z
+  (mm) and rx, ry, rz (degrees) in the part coordinate system, with its normal (select the text to
+  copy it).
+- **Select targets** (Targets panel ▸ *Select points* / *Brush points*): picks targets, not the
+  surface, and only those facing you. *Select points*: click one (its tree row follows), Ctrl+click
+  to add or remove, or drag a loop around several (lasso). *Brush points*: paint over them (Ctrl:
+  unselect). **Delete** (key or *Delete selected*) deletes the picked targets in one undo step;
+  they stay deleted when the group is made again with other settings. Esc clears the pick.
 - **Delete the part**: right-click *Part* ▸ *Delete part...* (or select it and press Delete). Its
   target groups and plans go with it; the robot, tool, system and stay-out zones stay. One undo
   step brings it all back. File ▸ *Import part* loads a new one.

@@ -132,6 +132,8 @@ class Viewport(QWidget):
             T = self.doc.T_world_part()
             for a in self.actors["part"] + self.actors["targets"]:
                 a.user_matrix = T
+            if getattr(self, "_psel_actor", None) is not None:  # picked targets (GitHub #3)
+                self._psel_actor.user_matrix = T
             if self.doc.project.part is None or self._part_mesh_changed():
                 self._draw("part")
                 self._draw("targets")
@@ -335,6 +337,33 @@ class Viewport(QWidget):
                 a.SetVisibility(T is not None)
                 if T is not None:
                     a.user_matrix = T
+
+    @property
+    def point_selection_actor(self):
+        return getattr(self, "_psel_actor", None)
+
+    def show_point_selection(self, ids) -> None:
+        """The picked targets (GitHub #3) drawn as yellow dots over their markers; empty: none."""
+        old = getattr(self, "_psel_actor", None)
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+            self._psel_actor = None
+        doc = self.doc
+        ids = set(ids or ())
+        if ids and doc is not None:
+            P = np.array([p.p for p in doc.get("targets").points if p.id in ids], float).reshape(-1, 3)
+            if len(P):
+                self._psel_actor = self.plotter.add_points(
+                    P,  # part frame: follows the part (refresh)
+                    color="#ffd400",
+                    point_size=12,
+                    render_points_as_spheres=True,
+                    pickable=False,
+                    reset_camera=False,
+                    render=False,
+                )
+                self._psel_actor.user_matrix = np.asarray(doc.T_world_part(), float)
+        self.plotter.render()
 
     @property
     def highlight_actor(self):

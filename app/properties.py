@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QGroupBox, QLabel, QVBoxLayout, QWidget
 
 from app.undo import QtCommand
@@ -53,6 +54,7 @@ class PropertiesPanel(QWidget):
         lay.addWidget(self.pose_box)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)  # copy values
         lay.addWidget(self.summary)
         lay.addStretch(1)
         self.pose_box.hide()
@@ -96,6 +98,15 @@ class PropertiesPanel(QWidget):
         """What the item is, in a few lines (review round 2026-12-02: every tree row has some)."""
         doc = self.doc
         top = k.split("/", 1)[0]
+        if top == "point":  # GitHub #3: a target's 6-DOF frame in the part frame
+            from doc.target_select import info_text, point_info
+
+            try:
+                return info_text(point_info(doc, int(k.split("/", 1)[1])))
+            except KeyError:
+                return "This target is gone."
+        if top == "more":
+            return "Click to list more of this group's points."
         if top == "studies":
             n = len(doc.get("results"))
             return f"{n} plan(s), best first. Click one to show it; right-click to build its paths."

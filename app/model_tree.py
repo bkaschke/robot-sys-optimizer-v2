@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu, QStyle, QTreeWidget, QTreeWidgetItem
 
 ROLE = Qt.ItemDataRole.UserRole
+PAGE = 200  # a target group lists this many of its points at a time
 NAMES = {
     "part": "the part",
     "targets": "targets",
@@ -37,6 +38,7 @@ class ModelTree(QTreeWidget):
         self.extra_actions = None  # fn(item_id) -> [QAction] (the window adds its own entries)
         self.overlays = None  # fn() -> [(item id, text, shown)]: the plans' show-on-part rows
         self.paths_row = None  # fn() -> shown, or None while no paths are built (GitHub #7)
+        self._pages: dict[str, int] = {}  # group -> how many of its points are listed (GitHub #3)
         self.itemSelectionChanged.connect(self._selected)
         self.itemChanged.connect(self._changed)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -87,10 +89,27 @@ class ModelTree(QTreeWidget):
         counts: dict[str, int] = {}
         for pt in p.targets.points:
             counts[pt.group] = counts.get(pt.group, 0) + 1
+        by_group: dict[str, list[int]] = {}
+        for pt in p.targets.points:
+            by_group.setdefault(pt.group, []).append(pt.id)
+        groups_rows = []
         for g in p.targets.groups:
             frozen = "  (frozen)" if g.name in doc.frozen_groups else ""
             tip = "Points kept as made in v1; regenerate them to edit the settings." if frozen else ""
-            self._add(tg, f"targets/{g.name}", f"{g.name}  ({counts.get(g.name, 0)}){frozen}", tip=tip)
+            gi = self._add(tg, f"targets/{g.name}", f"{g.name}  ({counts.get(g.name, 0)}){frozen}", tip=tip)
+            ids = by_group.get(g.name, [])
+            page = self._pages.get(g.name, PAGE)
+            for pid in ids[:page]:  # its points, a page at a time (GitHub #3)
+                self._add(
+                    gi,
+                    f"point/{pid}",
+                    f"P{pid}",
+                    tip="Click: select it in the view; Properties: x y z, rx ry rz",
+                )
+            if len(ids) > page:
+                more = min(PAGE, len(ids) - page)
+                self._add(gi, f"more/{g.name}", f"... {len(ids) - page} more (click to list {more} more)")
+            groups_rows.append(gi)
         robot = (p.robot.name or p.robot.urdf) if p.robot else "none"
         self._add(None, "robot", f"Robot  {robot}", checkable=p.robot is not None)
         tool = p.end_effector.name if p.end_effector else "none"
@@ -126,6 +145,13 @@ class ModelTree(QTreeWidget):
                 None, "paths", "Paths", checkable=True, checked=on, tip="The built paths in the 3D view."
             )
         self.expandAll()
+        for gi in groups_rows:  # point lists stay closed unless a point in them is selected
+            if (
+                not (sel or "").startswith("point/")
+                or self._items.get(sel) is None
+                or self._items[sel].parent() is not gi
+            ):
+                gi.setExpanded(False)
         if sel in self._items:
             self.setCurrentItem(self._items[sel])
         self._building = False
@@ -138,6 +164,30 @@ class ModelTree(QTreeWidget):
 
     def select(self, item_id: str) -> None:
         self.setCurrentItem(self._items[item_id])
+
+    def more(self, group: str) -> None:
+        """List the next page of a group's points."""
+        self._pages[group] = self._pages.get(group, PAGE) + PAGE
+        self.rebuild()
+
+    def select_point(self, pid: int) -> None:
+        """Select a target's row (the view picked it), listing enough of its group first."""
+        k = f"point/{pid}"
+        if k not in self._items and self.doc is not None:
+            pts = self.doc.get("targets").points
+            pt = next((q for q in pts if q.id == pid), None)
+            if pt is None:
+                return
+            i = [q.id for q in pts if q.group == pt.group].index(pid)
+            self._pages[pt.group] = (i // PAGE + 1) * PAGE
+            self.rebuild()
+        if k in self._items:
+            it = self._items[k]
+            it.parent().setExpanded(True)
+            self.blockSignals(True)
+            self.setCurrentItem(it)
+            self.blockSignals(False)
+            self.scrollToItem(it)
 
     def set_checked(self, item_id: str, on: bool) -> None:
         self._items[item_id].setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)

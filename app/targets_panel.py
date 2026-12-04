@@ -264,7 +264,16 @@ class TargetsPanel(QWidget):
 
         g = QGroupBox("Edit on the part (mouse tools)")
         grid = QGridLayout(g)
-        names = ("Brush +", "Fill +", "Add point", "Brush −", "Fill −", "Delete points")
+        names = (
+            "Brush +",
+            "Fill +",
+            "Add point",
+            "Brush −",
+            "Fill −",
+            "Delete points",
+            "Select points",
+            "Brush points",
+        )
         for i, name in enumerate(names):
             b = QToolButton()
             b.setDefaultAction(actions[name])
@@ -272,6 +281,13 @@ class TargetsPanel(QWidget):
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             grid.addWidget(b, i // 3, i % 3)
             self.tool_buttons[name] = b
+        d = QToolButton()  # GitHub #3: delete the targets picked with Select / Brush points
+        d.setDefaultAction(self.w.delete_action)
+        d.setText("Delete selected")
+        d.setToolTip("Delete the selected targets (Delete key); one undo step.")
+        d.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        grid.addWidget(d, len(names) // 3, len(names) % 3)
+        self.tool_buttons["Delete selected"] = d
         self._lay.insertWidget(0, g)
 
     @property

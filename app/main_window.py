@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
         self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
         self.tree.item_selected.connect(self.mover.attach)
         self.tree.selection_cleared.connect(lambda: self.mover.attach(None))
+        self.tools.points_changed.append(self._points_changed)
         self.tree.overlays = self.plan.overlay_rows
         self.tree.paths_row = self._paths_row
         from app.view_menu import view_actions
@@ -290,6 +291,7 @@ class MainWindow(QMainWindow):
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
         self.clear_action = self._act(e, "&Clear the selection", self.clear_selection, "Esc")
+        self.delete_action = self._act(e, "&Delete selected targets", self.delete_key, "Del")
         self.mode_group = QActionGroup(self)
         self.mode_actions = {}
         for mode in MODES:
@@ -558,6 +560,7 @@ class MainWindow(QMainWindow):
             self.tools.document_changed()
         if item in ("targets", "features", "part"):
             self.targets.refresh()
+            self.tools.prune_points()
         if item in ("robot", "axis", "system", "tool", "stayouts", "cycle"):
             self.setup.refresh()
         if item in ("robot", "axis", "tool"):
@@ -683,6 +686,7 @@ class MainWindow(QMainWindow):
     def clear_selection(self) -> None:
         """Esc: the surface selection, and the move handle (GitHub #11)."""
         self.tools.clear()
+        self.tools.clear_points()
         self.hide_handle()
 
     def hide_handle(self) -> None:
@@ -793,7 +797,43 @@ class MainWindow(QMainWindow):
         else:
             self.view.set_visible(item_id, on)
 
+    def _points_changed(self) -> None:
+        """Picked targets (GitHub #3): drawn in the view; a clicked one selects its tree row."""
+        self.view.show_point_selection(self.tools.points)
+        pid = self.tools.picked
+        if pid is not None:
+            self.tree.select_point(pid)
+            self.props.show_item(f"point/{pid}")
+
+    def delete_selected_points(self) -> bool:
+        """Delete the picked targets: one undo step; they stay deleted when the group is remade."""
+        from doc.target_select import delete_ids
+
+        if self.doc is None or not self.tools.points:
+            return False
+        values = delete_ids(self.doc, self.tools.points)
+        if not values:
+            return False
+        n = len(self.tools.points)
+        self.tools.clear_points()
+        self.undo_stack.push(QtCommand(SetItems(self.doc, values, f"Delete {n} target(s)")))
+        self.say(f"{n} target(s) deleted (Ctrl+Z brings them back).")
+        return True
+
+    def delete_key(self) -> None:
+        """Delete: the picked targets, or the part when its tree row is selected."""
+        if self.tools.points:
+            self.delete_selected_points()
+        elif self.tree.current_id() == "part":
+            self.delete_part()  # asks first
+
     def _tree_selected(self, item_id: str) -> None:
+        if item_id.startswith("point/"):
+            self.tools.set_points({int(item_id.split("/", 1)[1])})
+            return
+        if item_id.startswith("more/"):
+            self.tree.more(item_id.split("/", 1)[1])
+            return
         if item_id.startswith("study/"):
             self.plan.select_key(item_id.split("/", 1)[1])
         elif item_id.startswith("targets/"):
