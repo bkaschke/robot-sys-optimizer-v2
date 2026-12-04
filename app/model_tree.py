@@ -24,6 +24,7 @@ class ModelTree(QTreeWidget):
     item_selected = Signal(str)  # item id: "part", "targets/<group>", "study/<key>", ...
     visibility_changed = Signal(str, bool)
     properties_requested = Signal(str)  # right-click > Properties...
+    delete_requested = Signal(str)  # the Delete key on a row (GitHub #10: the part)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -154,6 +155,12 @@ class ModelTree(QTreeWidget):
         if self.extra_actions is not None:
             out += self.extra_actions(item_id)
         return out
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802 - Qt override
+        if e.key() == Qt.Key.Key_Delete and (k := self.current_id()):
+            self.delete_requested.emit(k)
+            return
+        super().keyPressEvent(e)
 
     def _menu(self, pos) -> None:
         it = self.itemAt(pos)

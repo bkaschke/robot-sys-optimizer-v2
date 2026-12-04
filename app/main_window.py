@@ -115,8 +115,12 @@ class MainWindow(QMainWindow):
         from app.view_menu import view_actions
 
         self.tree.extra_actions = lambda item_id: (
-            view_actions(self, item_id) + collision_actions(self, item_id) + self.plan.tree_actions(item_id)
+            view_actions(self, item_id)
+            + collision_actions(self, item_id)
+            + self.plan.tree_actions(item_id)
+            + self._part_actions(item_id)
         )
+        self.tree.delete_requested.connect(lambda k: self.delete_part() if k == "part" else None)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
@@ -672,6 +676,39 @@ class MainWindow(QMainWindow):
         self.undo_stack.push(QtCommand(cmd))
         self.view.view("iso")
         self.say(f"{Path(path).name}: {len(self.doc.part_mesh().faces)} triangles")
+        return True
+
+    def _part_actions(self, item_id: str) -> list:
+        if item_id != "part" or self.doc is None or self.doc.get("part") is None:
+            return []
+        from PySide6.QtGui import QAction
+
+        a = QAction("Delete part...", self)
+        a.triggered.connect(lambda: self.delete_part())
+        return [a]
+
+    def delete_part(self, confirm: bool = True) -> bool:
+        """Remove the part and what was made on it: target groups and points, plans and paths (GitHub
+        #10). The robot, tool, system and stay-out zones stay. One undo step."""
+        doc = self.doc
+        if doc is None or doc.get("part") is None:
+            self.say("There is no part to delete.")
+            return False
+        if confirm:
+            n, k = len(doc.get("targets").points), len(doc.get("results"))
+            ans = QMessageBox.question(
+                self,
+                "Delete part",
+                f"Delete the part with its {n} target point(s) and {k} plan(s)?\n\n"
+                "The robot, tool, system and stay-out zones stay. Edit ▸ Undo brings it all back.",
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return False
+        from core.schema import Targets
+
+        values = {"part": None, "targets": Targets(), "features": {}, "results": []}
+        self.undo_stack.push(QtCommand(SetItems(doc, values, "Delete part")))
+        self.say("Part deleted (Ctrl+Z brings it back). File ▸ Import part loads a new one.")
         return True
 
     def add_point(self, p, n) -> None:

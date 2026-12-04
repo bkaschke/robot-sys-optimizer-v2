@@ -34,7 +34,15 @@ walkthrough* highlights the next thing to do.
   Front (1), Right (3).
 - **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner
   to look from that side; the part under the mouse lights up first. Drag the cube to orbit the
-  view. The zoom stays.
+  view. The zoom stays. If the cube draws wrongly on your graphics card, tick *Simple view cube*
+  (View ▸ Graphics settings): no highlight under the mouse, clicks and drags still work.
+- **Paths** (model tree, once paths are built): untick it, or right-click ▸ *Hide*, to hide the
+  path preview; saved with the project.
+- **Delete the part**: right-click *Part* ▸ *Delete part...* (or select it and press Delete). Its
+  target groups and plans go with it; the robot, tool, system and stay-out zones stay. One undo
+  step brings it all back. File ▸ *Import part* loads a new one.
+- **Plans are cleared** when the part (or its position), the targets, the robot, the tool or the
+  system changes: the status bar says why, and Ctrl+Z brings them back.
 - Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
 
 ## Quote
