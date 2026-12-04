@@ -76,6 +76,55 @@ class Viewport(QWidget):
         iren = p.iren.interactor
         iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
         iren.AddObserver("EndInteractionEvent", lambda *_: self._lod(False))
+        # right-click menu (user, 2026-12-03): a right-click opens it, a right-drag still zooms
+        self.on_context = None  # callback(x, y) in VTK display coordinates
+        self._rpress = None
+        iren.AddObserver(
+            "RightButtonPressEvent", lambda o, _e: self._right(*o.GetEventPosition(), press=True), 20.0
+        )
+        iren.AddObserver(
+            "RightButtonReleaseEvent", lambda o, _e: self._right(*o.GetEventPosition(), press=False), 20.0
+        )
+
+    CLICK_SLOP_PX = 4
+
+    def _right(self, x: int, y: int, press: bool) -> None:
+        if press:
+            self._rpress = (x, y)
+            return
+        p0, self._rpress = self._rpress, None
+        if p0 is None or abs(x - p0[0]) + abs(y - p0[1]) > self.CLICK_SLOP_PX or self.on_context is None:
+            return
+        self.on_context(x, y)
+
+    def item_at(self, x: int, y: int) -> str | None:
+        """The model item drawn at display point (x, y): "part", "targets", "robot", "tool",
+        "axis", "stayouts/<i>", "stops" (a stop marker or ghost); None: empty space."""
+        cands = [(a, k) for k in ("part", "targets", "robot", "tool", "axis") for a in self.actors[k]]
+        cov = getattr(self, "_cov_actor", None)
+        if cov is not None:
+            cands.append((cov, "part"))
+        ids = getattr(self, "_zone_ids", [])
+        cands += [(a, f"stayouts/{i}") for a, i in zip(self.actors["stayouts"], ids, strict=False)]
+        cands += [(a, "stops") for kind in ("markers", "ghosts") for a in self.stop_actors(kind)]
+        cands = [(a, k) for a, k in cands if a.GetVisibility()]
+        if not cands:
+            return None
+        import vtk
+
+        picker = vtk.vtkPropPicker()
+        picker.PickFromListOn()
+        was = []
+        for a, _k in cands:
+            picker.AddPickList(a)
+            was.append(a.GetPickable())
+            a.SetPickable(True)
+        try:
+            hit = picker.GetViewProp() if picker.Pick(x, y, 0, self.plotter.renderer) else None
+        finally:
+            for (a, _k), p in zip(cands, was, strict=True):
+                a.SetPickable(p)
+        return next((k for a, k in cands if a is hit), None)
 
     # --- document -------------------------------------------------------------------------
 
@@ -865,6 +914,11 @@ class Viewport(QWidget):
             obs = obstacles(doc.get("stayouts"), doc.resolve)
         except Exception:  # noqa: BLE001
             return
+        zs = doc.get("stayouts")
+        # the zone index of each drawn actor (stay-outs first, then speed zones): right-click
+        self._zone_ids = [i for i, p in enumerate(zs) if p.speed_pct is None] + [
+            i for i, p in enumerate(zs) if p.speed_pct is not None
+        ]
         for o in obs:
             self._add("stayouts", to_pv(o.mesh), o.T, color=STAYOUT_COLOR, opacity=0.25, pickable=False)
         from core.speed_zones import speed_zones

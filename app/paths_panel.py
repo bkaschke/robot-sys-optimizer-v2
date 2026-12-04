@@ -442,6 +442,12 @@ class PathsPanel(QWidget):
         keys = {s.key for s in doc.get("results")} if doc is not None else set()
         if doc is None or self.out.key not in keys or self._tkey != targets_key(doc):
             self.clear()
+            return
+        home = doc.home_q()
+        built = getattr(self.out, "home_q", None)
+        if item == "robot" and built is not None and home is not None and not np.allclose(built, home):
+            self.clear()  # GitHub #15: the plans stay, the paths were built for the old home
+            self.w.say("Paths cleared: the home position changed. Build them again.")
 
     def clear(self) -> None:
         self.pause()

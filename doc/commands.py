@@ -20,6 +20,11 @@ CLEARS_PLANS = {
 }
 
 
+def home_only(old, new) -> bool:
+    """True when two robot items differ only in the home position."""
+    return new.model_copy(update={"home_deg": old.home_deg}) == old
+
+
 def _clear_note(doc: Document, values: dict) -> str:
     """Why the plans go when ``values`` (item -> new value) is set; "" when they stay."""
     if "results" in values or not doc.get("results"):
@@ -30,6 +35,8 @@ def _clear_note(doc: Document, values: dict) -> str:
         old = doc.get(item)
         if new == old:
             continue
+        if item == "robot" and old is not None and new is not None and home_only(old, new):
+            continue  # GitHub #15: the station planner never uses the home; the paths do
         if item == "part" and old is not None and new is not None and new.pose != old.pose:
             if new.model_copy(update={"pose": old.pose}) == old:
                 return "Plans cleared: the part moved."

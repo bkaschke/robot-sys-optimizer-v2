@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.undo import QtCommand
-from core.schema import Pose, Primitive, Robot
+from core.schema import Pose, Robot
 from core.transforms import matrix_to_pose, pose_to_matrix
 from doc.commands import SetItem, SetItems
 from doc.mounting import LABELS as MOUNT_LABELS
@@ -170,6 +170,10 @@ class SetupPanel(QWidget):
         b.setToolTip("A box nothing may enter (robot, tool, carrier).")
         b.clicked.connect(lambda: self._ui(self.add_stayout))
         row.addWidget(b)
+        b = QPushButton("Add cylinder")
+        b.setToolTip("A cylinder nothing may enter, e.g. around a column.")
+        b.clicked.connect(lambda: self._ui(lambda: self.add_stayout("cylinder")))
+        row.addWidget(b)
         b = QPushButton("Add speed zone")
         b.setToolTip("A box where the robot moves slower (never an obstacle); the cycle time counts it.")
         b.clicked.connect(lambda: self._ui(self.add_speed_zone))
@@ -190,6 +194,11 @@ class SetupPanel(QWidget):
         )
         row.addWidget(self.zone_speed)
         v.addLayout(row)
+        from app.zone_editor import ZoneEditor
+
+        # GitHub #16: the selected zone's name, shape and sizes (also in its Properties window)
+        self.zone_editor = ZoneEditor(lambda: self.doc, window.undo_stack, window.say)
+        v.addWidget(self.zone_editor)
         lay.addWidget(g)
         lay.addStretch(1)
 
@@ -505,24 +514,20 @@ class SetupPanel(QWidget):
 
     # --- stay-outs ------------------------------------------------------------------------------
 
-    def add_stayout(self) -> int:
+    def add_stayout(self, shape: str = "box") -> int:
+        from doc.zones import new_zone
+
         cur = list(self.doc.get("stayouts"))
-        k = len(cur)
-        box = Primitive(
-            name=f"stay-out {k + 1}",
-            shape="box",
-            size=(0.5, 0.5, 1.0),
-            attach="fixed",
-            pose=Pose(xyz=(1.5, 1.5 + 0.7 * k, 0.0)),
-        )
-        self._push(SetItem(self.doc, "stayouts", [*cur, box], "Add stay-out box"))
-        return k
+        self._push(SetItem(self.doc, "stayouts", [*cur, new_zone(cur, shape)], f"Add stay-out {shape}"))
+        self.stayouts.setCurrentRow(len(cur))
+        return len(cur)
 
     def add_speed_zone(self) -> int:
         from doc.safety import new_speed_zone
 
         cur = list(self.doc.get("stayouts"))
         self._push(SetItem(self.doc, "stayouts", [*cur, new_speed_zone(cur)], "Add reduced-speed zone"))
+        self.stayouts.setCurrentRow(len(cur))
         return len(cur)
 
     def set_speed_pct(self, i: int, pct: float) -> bool:
@@ -537,6 +542,7 @@ class SetupPanel(QWidget):
         z = cur[i] if 0 <= i < len(cur) else None
         on = z is not None and z.speed_pct is not None
         self.zone_speed.setEnabled(on)
+        self.zone_editor.set_index(i if z is not None else None)
         if on:
             self._loading = True
             try:
@@ -611,10 +617,15 @@ class SetupPanel(QWidget):
                 self.tool.setCurrentIndex(0)
             self.datum.clear()
             self.datum.addItems(self.datum_names() if ee is not None else [])
+            row = self.stayouts.currentRow()
+            self.stayouts.blockSignals(True)
             self.stayouts.clear()
             from doc.safety import label
 
             for p in doc.get("stayouts"):
                 self.stayouts.addItem(label(p))
+            self.stayouts.setCurrentRow(row if row < self.stayouts.count() else -1)  # keep the selection
+            self.stayouts.blockSignals(False)
+            self._zone_selected(self.stayouts.currentRow())
         finally:
             self._loading = False

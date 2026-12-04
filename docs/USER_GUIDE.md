@@ -30,7 +30,12 @@ walkthrough* highlights the next thing to do.
   model tree and drag the handle in the view: an arrow moves it along that world axis, a ring
   turns it. Moves snap to 10 mm / 5° (View ▸ *Snap moves* switches it); each drag is one undo
   step. Exact values: *Properties...*. The handle goes when nothing is selected, on Esc or when a
-  plan runs; right-click the item ▸ *Show move handle* / *Hide move handle*.
+  plan runs; right-click the item ▸ *Show move handle* / *Hide move handle*. The handle also moves
+  the **robot base** on a fixed mount, the **rail / gantry** (where it is installed), and a
+  **mobile base** (that drives it like the Jog pad: not saved, no undo step).
+- **Right-click in the view** on a model (part, a target, robot, tool, external axis, a zone, a
+  stop marker): *Properties...*, *Show move handle*, *Hide*, *Select in model tree* (a target:
+  also *Delete target*); on empty space: *Fit view*, *Show all*. A right-drag still zooms.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner
@@ -168,9 +173,15 @@ there could reach (reachability map, no collisions), the best position marked bl
 *Reach envelope at each stop* *(advanced)*: a see-through sphere per stop (robot reach plus the
 tool), a layout aid, not a safety assessment.
 
-*Stay-out and reduced-speed zones* (Setup panel): *Add box* makes a keep-out box (nothing may enter
-it); *Add speed zone* makes a yellow box where the robot moves at *Speed in the zone* % (it never
-blocks anything; a move ending inside takes 100 / speed % as long, and the cycle time counts it).
+*Stay-out and reduced-speed zones* (Setup panel): *Add box* / *Add cylinder* make a keep-out zone
+(nothing may enter it); *Add speed zone* makes a yellow box where the robot moves at *Speed in the
+zone* % (it never blocks anything; a move ending inside takes 100 / speed % as long, and the cycle
+time counts it). Under the list, the selected zone's **name**, **shape** (box or cylinder) and
+**sizes** in mm (length, width, height; a cylinder's diameter and height), also in the zone's
+Properties window. Select a zone in the model tree to get, besides the move handle, a small white
+**size handle on each face** (a cylinder: its side and top): drag one to move that face only (the
+opposite face stays), snapped to 10 mm like the move handle, never below 10 mm; one undo step per
+drag. A zone's height grows from the floor up.
 
 *Find rail / gantry position* (Plan panel; needs a rail or gantry): tries frames around the part
 (standoff from the part, along / across it, mount height), scores each like the planner's first

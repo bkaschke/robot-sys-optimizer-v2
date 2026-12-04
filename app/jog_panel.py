@@ -485,6 +485,14 @@ class JogPanel(QWidget):
         _s, _lab, lo, hi = self._sliders[n]
         self.set_axis_value(n, lo + (hi - lo) * i / SLIDER_STEPS)
 
+    def set_axis_values(self, values: dict) -> None:
+        """Move several axes at once (m; heading in rad), e.g. a mobile base dragged in the view."""
+        v = self.axis_values()
+        v.update({k: float(x) for k, x in values.items() if k in v})
+        self.w.view.set_axis(v)
+        self._show_axis()
+        self.update_readout()
+
     def set_axis_value(self, name: str, value: float) -> None:
         """Move axis ``name`` (m; heading in rad) to ``value``; the arm rides along."""
         v = self.axis_values()

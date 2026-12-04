@@ -197,14 +197,29 @@ class Document:
 
     def record_study(self, sol: schema.Solution) -> None:
         """Remember the inputs ``sol`` was made from (call when a study's result arrives)."""
-        self.study_inputs[sol.key] = {i: self.item_hash(i) for i in STUDY_INPUTS}
+        self.study_inputs[sol.key] = {i: self.input_hash(i) for i in STUDY_INPUTS}
 
     def out_of_date(self, key: str) -> list[str]:
         """Items changed since the study was made; ``["v1"]`` when it has no record."""
         rec = self.study_inputs.get(key)
         if rec is None:
             return ["v1"]
-        return [i for i in STUDY_INPUTS if rec.get(i, _default_hash(i)) != self.item_hash(i)]
+        return [
+            i
+            for i in STUDY_INPUTS
+            if rec.get(i, _default_hash(i)) not in (self.input_hash(i), self.item_hash(i))
+        ]
+
+    def input_hash(self, item: str) -> str:
+        """``item_hash`` of what a plan depends on: the robot without its home (GitHub #15: only the
+        paths use it). A record made with the full hash still matches while nothing changed."""
+        if item == "robot" and self.project.robot is not None:
+            r = self.project.robot
+            text = json.dumps(
+                _dump(r.model_copy(update={"home_deg": None})), sort_keys=True, separators=(",", ":")
+            )
+            return hashlib.sha1(text.encode()).hexdigest()
+        return self.item_hash(item)
 
     # --- files ------------------------------------------------------------------------------
 
