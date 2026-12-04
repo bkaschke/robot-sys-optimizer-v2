@@ -1,7 +1,11 @@
 """A Fusion-360-like view cube (user, 2026-12-02) in place of VTK's camera orientation widget, which
 jumped about under the mouse.
 
-The cube sits in the view's top-right corner on its own renderer layer and turns with the camera.
+The cube sits in the view's top-right corner in its own small viewport and turns with the camera.
+GitHub #2: it used to be a second renderer *layer* with a see-through highlight, which drew
+triangle wedges on an older AMD card; now it is a renderer on the main layer that keeps the main
+image's colours and clears only the depth in its corner, and the highlight is solid. ``simple``
+(Graphics ▸ Simple view cube) turns the hover highlight off: moving the mouse never redraws.
 Hovering lights up the face, edge or corner under the mouse; clicking it turns the view to look at
 the part from that side (faces: Top, Front, Right, ...; edges and corners: the views between
 them). Dragging the cube orbits the view about the point looked at (review round 2026-12-02).
@@ -51,15 +55,16 @@ class ViewCube:
         self.plotter = plotter
         self.on_turn = on_turn  # called with the view direction after a click (optional)
         rw = plotter.ren_win
-        if rw.GetNumberOfLayers() < 2:
-            rw.SetNumberOfLayers(2)
         ren = vtk.vtkRenderer()
-        ren.SetLayer(1)
+        ren.SetLayer(0)  # no second layer (GitHub #2)
+        ren.PreserveColorBufferOn()  # draw over the scene: no background square
+        ren.PreserveDepthBufferOff()  # but in front of it
         ren.InteractiveOff()
         ren.SetUseDepthPeeling(False)
         rw.AddRenderer(ren)
         self.ren = ren
         self._build()
+        self.simple = False  # no hover highlight (Graphics ▸ Simple view cube)
         self.hover: tuple | None = None
         self.dragging = False
         self._press_at: tuple[int, int] | None = None  # display point of a press on the cube
@@ -117,7 +122,7 @@ class ViewCube:
             t.transform(M, inplace=True)
             a = self._actor(t, TEXT_COLOR, lighting=False)
             a.PickableOff()
-        self.hi = self._actor(_region_box((0, 0, 1)), HOVER_COLOR, 0.75, lighting=False)
+        self.hi = self._actor(_region_box((0, 0, 1)), HOVER_COLOR, lighting=False)  # solid (#2)
         self.hi.PickableOff()
         self.hi.VisibilityOff()
 
@@ -198,6 +203,12 @@ class ViewCube:
             if n is not None:
                 self.click(n)
 
+    def set_simple(self, on: bool) -> None:
+        self.simple = bool(on)
+        if self.simple and self.hover is not None:
+            self.hover = None
+            self.hi.VisibilityOff()
+
     def orbit(self, dx: float, dy: float) -> None:
         """Turn the view about the point looked at: ``dx`` px about the vertical, ``dy`` px up /
         down (the cube turns with it)."""
@@ -219,6 +230,8 @@ class ViewCube:
             lx, ly = self._last
             self._last = (x, y)
             self.orbit(x - lx, y - ly)
+            return
+        if self.simple:
             return
         n = self.direction_at(x, y) if self.inside(x, y) else None
         if n == self.hover:

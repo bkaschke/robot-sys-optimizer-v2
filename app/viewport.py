@@ -69,6 +69,9 @@ class Viewport(QWidget):
         from app.view_cube import ViewCube
 
         self.cube = ViewCube(p)  # Fusion-like: click a face / edge / corner to look from there
+        gs = getattr(self, "graphics", None)
+        if gs is not None:
+            self.cube.set_simple(gs.simple_cube)
         self._floor = None
         iren = p.iren.interactor
         iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
@@ -806,6 +809,8 @@ class Viewport(QWidget):
         (p.enable_ssao if gs.ssao else p.disable_ssao)()
         (p.enable_shadows if gs.shadows else p.disable_shadows)()
         (p.enable_depth_peeling if gs.transparency else p.disable_depth_peeling)()
+        if getattr(self, "cube", None) is not None:
+            self.cube.set_simple(gs.simple_cube)
         self._apply_edges()
         p.render()
 

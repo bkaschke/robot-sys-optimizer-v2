@@ -144,6 +144,31 @@ def test_view_cube_click_does_not_reach_pick_tools(win, qtbot):
     assert np.allclose(d / np.linalg.norm(d), (0, 1, 0), atol=1e-6)  # turned to the front
 
 
+def test_view_cube_one_layer_and_simple(win, qtbot):
+    """GitHub #2: no second render layer, a solid highlight, and Simple view cube: hovering never
+    redraws."""
+    from dataclasses import replace
+
+    v = win.view
+    cube = v.cube
+    assert v.plotter.ren_win.GetNumberOfLayers() == 1 and cube.ren.GetLayer() == 0
+    assert cube.ren.GetPreserveColorBuffer() and not cube.ren.GetPreserveDepthBuffer()
+    assert cube.hi.GetProperty().GetOpacity() == 1.0
+    cube.click((1, -1, 1))
+    x, y = _display(cube, (0.0, -0.5, 0.0))
+    iren = v.plotter.iren.interactor
+    iren.SetEventPosition(x, y)
+    iren.InvokeEvent("MouseMoveEvent")
+    assert cube.hover == (0, -1, 0) and cube.hi.GetVisibility()
+    v.apply_graphics(replace(v.graphics, simple_cube=True))
+    assert cube.simple and not cube.hi.GetVisibility()
+    renders = []
+    v.plotter.render = lambda *a: renders.append(1)
+    iren.SetEventPosition(x + 3, y + 3)
+    iren.InvokeEvent("MouseMoveEvent")
+    assert not renders and cube.hover is None
+
+
 def test_loading_bar(win, monkeypatch):
     win.busy("Planning", 0.3)
     assert win.busy_label.isVisible() and win.busy_bar.isVisible()

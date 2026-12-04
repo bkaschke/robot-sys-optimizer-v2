@@ -16,6 +16,7 @@ class GraphicsSettings:
     edges: bool = True  # feature edges on parts
     lod_while_moving: bool = True  # simplified display while the view moves
     transparency: bool = False  # depth peeling: correct overlap of transparent items (slower)
+    simple_cube: bool = False  # view cube without the hover highlight (GitHub #2: older cards)
 
 
 PRESETS: dict[str, GraphicsSettings] = {

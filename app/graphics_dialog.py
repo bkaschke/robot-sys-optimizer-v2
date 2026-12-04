@@ -27,6 +27,11 @@ SWITCHES = {
     "shadows": ("Shadows", "Shadows from the scene light; slow on large parts; no feature edges then."),
     "edges": ("Feature edges", "CAD-style lines on part creases and borders."),
     "transparency": ("Transparency quality", "Correct overlap of see-through items (depth peeling); slower."),
+    "simple_cube": (
+        "Simple view cube",
+        "No highlight under the mouse on the view cube (clicks and drags still work): for graphics "
+        "cards that draw the cube wrongly.",
+    ),
     "lod_while_moving": (
         "Simplified display while moving",
         "Large parts are drawn with fewer triangles while the view turns; full detail when it stops.",
