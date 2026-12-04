@@ -67,3 +67,25 @@ def test_wing_skin_both_ends_reached_by_mobile_lift():
     reached = [i for i in x if i not in set(best.unreached)]
     assert any(x[i] < -3.5 for i in reached) and any(x[i] > 3.5 for i in reached)
     assert any(abs(s.carrier["x"]) > 4.0 for s in best.stations)  # past the old +-4 m box
+
+
+@pytest.mark.slow
+def test_issue9_setup_plans_without_error():
+    """GitHub #9: wing skin, mobile robot with lift, sander, 100 mm grid on the top, 14 stations. It
+    did not crash here (headless, in a worker thread or in the window: the crash log, app.crash_log,
+    is there to catch it on the PC where it did); this keeps the setup planning."""
+    from doc.plan import PlanRequest
+    from doc.plan_fixed import plan_with_z
+    from doc.targets import GroupFeature, regenerate
+
+    doc = _mobile_wing("mobile_lift")
+    mesh = doc.part_mesh()
+    faces = [int(i) for i in np.flatnonzero(mesh.face_normals[:, 2] > 0.3)]
+    tg, feats = regenerate(doc, "top", GroupFeature(faces=faces, row_mm=100.0, col_mm=100.0))
+    doc.set("targets", tg)
+    doc.set("features", feats)
+    assert doc.get("tool").name == "orbital_sander" and len(tg.points) > 2000
+    out = plan_with_z(doc, PlanRequest(preset="quick", max_stations=14))
+    assert out.plans, out.status
+    best = out.plans[0][0]
+    assert len(best.stations) <= 14 and len(best.assignment) > len(tg.points) // 2
