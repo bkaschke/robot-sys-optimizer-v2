@@ -73,6 +73,7 @@ class ToolOptPanel(QGroupBox):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setToolTip("Best first. Double-click a design to use it (tool shape and its plan).")
         self.table.cellDoubleClicked.connect(lambda r, _c: self.use(r))
+        self.table.currentCellChanged.connect(lambda r, *_: self.preview(r))
         self.table.setVisible(False)
         lay.addWidget(self.table)
         self.use_btn = QPushButton("Use this design")
@@ -170,6 +171,14 @@ class ToolOptPanel(QGroupBox):
         self.curve.setText(("Reached by length: " + ", ".join(pts)) if pts else "")
         self.w.say(r.message or (f"{len(designs)} tool design(s) found." if designs else "No design found."))
 
+    def preview(self, i: int) -> None:
+        """Show design ``i``'s connector see-through over the tool (GitHub #8); -1: hide it."""
+        designs = list(self.result.designs) if self.result is not None else []
+        view = self.w.view
+        view.preview_connector(
+            designs[i].values if 0 <= i < len(designs) and self.w.doc is not None else None
+        )
+
     def use(self, i: int) -> bool:
         from doc.tool_opt import use_design
 
@@ -178,6 +187,7 @@ class ToolOptPanel(QGroupBox):
         if doc is None or not 0 <= i < len(designs):
             return False
         d = designs[i]
+        self.w.view.preview_connector(None)
         self.w.undo_stack.push(QtCommand(SetItems(doc, use_design(doc, d), "Use tool design")))
         self.p.point_results[d.solution.key] = d.point_results
         doc.record_study(d.solution)

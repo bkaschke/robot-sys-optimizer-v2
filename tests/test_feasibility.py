@@ -37,7 +37,7 @@ def _checker(robot, ik, part, T_part, **ee_update):
     nominal = ee_update.pop("L", None)
     if nominal is not None:
         ext = ee.extension.model_copy(
-            update={"nominal": ee.extension.nominal.model_copy(update={"L": nominal})}
+            update={"nominal": ee.extension.nominal.model_copy(update={"L": nominal, "z": nominal})}
         )
         ee = ee.model_copy(update={"extension": ext})
     ee = ee.model_copy(update=ee_update)

@@ -157,7 +157,7 @@ class SetupPanel(QWidget):
         lay.addWidget(g)
         from app.tool_shape import ToolShape
 
-        self.tool_shape = window.advanced_only(ToolShape(window))
+        self.tool_shape = ToolShape(window)  # GitHub #8: in every mode
         lay.addWidget(self.tool_shape)
 
         g = QGroupBox("Stay-out and reduced-speed zones")

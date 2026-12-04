@@ -1,7 +1,10 @@
 """Move the part, a stay-out zone or a speed zone with a handle in the view (review round
 2026-12-02). Selecting one in the model tree shows ``app.gizmo.Gizmo`` at its origin, along the
 world axes; a drag moves (arrows) or turns (rings) it, snapped to 10 mm / 5 deg unless View >
-Snap moves is off. A whole drag is one undo step (SetItem merge). Typed values: Properties."""
+Snap moves is off. A whole drag is one undo step (SetItem merge). Typed values: Properties.
+
+The tool (GitHub #8): the handle sits on the connector's end, along the mount frame; an arrow or
+ring changes the connector value it stands for (``doc.tool_shape.drag_value``), inside its range."""
 
 from __future__ import annotations
 
@@ -32,6 +35,8 @@ class Mover:
             return False
         if item_id == "part":
             return doc.project.part is not None
+        if item_id == "tool":
+            return doc.tool_model() is not None and doc.robot_model() is not None
         if item_id.startswith("stayouts/"):
             i = int(item_id.split("/", 1)[1])
             zones = doc.get("stayouts")
@@ -49,12 +54,35 @@ class Mover:
             self.item = None
         if self.item is None:
             self.gizmo.set_visible(False)
+        elif self.item == "tool":
+            self._follow_tool()
         else:
             T = np.eye(4)
             T[:3, 3] = self.T_item()[:3, 3]
             self.gizmo.set_pose(T)
             self.gizmo.set_visible(True)
         self.w.view.plotter.render()
+
+    def _follow_tool(self) -> None:
+        from doc.tool_shape import drag_key
+
+        ee = self.w.doc.get("tool")
+        self.gizmo.set_pose(self.T_tool_end())
+        self.gizmo.set_axes(
+            [drag_key(ee, "move", i) is not None for i in range(3)],
+            [drag_key(ee, "turn", i) is not None for i in range(3)],
+        )
+        self.gizmo.set_visible(True)
+
+    def T_tool_end(self) -> np.ndarray:
+        """World pose of the connector's end: at the head, along the mount frame (the frame the
+        values are measured in)."""
+        tm = self.w.doc.tool_model()
+        T_wf = self.w.view._T_world_flange
+        T_wf = np.eye(4) if T_wf is None else T_wf
+        T = T_wf @ tm.T_flange_mount
+        T[:3, 3] = (T_wf @ tm.T_flange_head())[:3, 3]
+        return T
 
     # --- the item's pose ------------------------------------------------------------------------
 
@@ -82,6 +110,10 @@ class Mover:
 
     def start(self) -> None:
         self._n += 1
+        if self.item == "tool":
+            self._ee0 = self.w.doc.get("tool")
+            self._T0 = np.eye(4)
+            return
         self._T0 = self.T_item()
 
     def drag(self, kind: str, axis: int, amount: float) -> None:
@@ -92,6 +124,9 @@ class Mover:
         if snap is None or snap.isChecked():
             step = SNAP_M if kind == "move" else SNAP_RAD
             amount = round(amount / step) * step
+        if self.item == "tool":
+            self._drag_tool(kind, axis, amount)
+            return
         T = self._T0.copy()
         if kind == "move":
             T[axis, 3] += amount
@@ -102,5 +137,18 @@ class Mover:
         self._set(T)
         self.follow()
 
+    def _drag_tool(self, kind: str, axis: int, amount: float) -> None:
+        from doc.tool_shape import drag_key, drag_value
+
+        new = drag_value(self._ee0, kind, axis, amount)
+        doc = self.w.doc
+        if new != doc.get("tool"):
+            k = drag_key(new, kind, axis)
+            self.w.undo_stack.push(
+                QtCommand(SetItem(doc, "tool", new, f"Drag connector ({k})", merge=f"move-tool-{self._n}"))
+            )
+        self.follow()
+
     def end(self) -> None:
         self._T0 = None
+        self._ee0 = None

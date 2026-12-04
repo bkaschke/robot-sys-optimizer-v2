@@ -130,11 +130,20 @@ many points were out of reach because the axis is too short.
 changes only the tool, for the stops of the plan chosen in the list (run a station plan first): the
 robot, rail and gantry positions stay. **Tool and stops together** plans the stops with each tool
 shape, so both change. Each finds the **shortest tool** that reaches the targets, then the best
-**bend / offset / roll** (or head pose; tool only does not do head-pose tools), within the
-ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and
+**bend / offset / roll** (or the free spline's head pose; tool only does not do spline tools),
+within the ranges set in Setup ▸ *Connector*: per value a min and max (equal values fix it) and
 the value used now. The best designs are listed with points reached, stops and cost, plus how
-many points each tried length reaches. Double-click a design (or *Use this design*) to give the
-tool that shape and take its plan — one undo step. *(advanced)*: shape search method (CMA-ES,
+many points each tried length reaches. Click a design to see its connector drawn see-through
+(blue) on the tool; double-click it (or *Use this design*) to give the tool that shape and take
+its plan — one undo step.
+
+**Connector** (Setup ▸ End effector): the tube between the flange and the tool head, drawn in the
+view (red when it collides). *Shape*: straight, bent, two bends or a **free spline** (the head's
+x, y, z and rx, ry, rz relative to the mount; the tube follows a smooth spline to it; the sample
+tools use it). *Tube radius*: the collision radius along the connector. *Collision geometry*: off
+leaves the tube out of collision checks (drawn see-through). Select the tool in the model tree to
+drag the connector's end with the handle: arrows move the head, rings turn it, each inside its
+range, one undo step per drag. *(advanced)*: shape search method (CMA-ES,
 Bayesian), objective (weighted cost or a Pareto front of trade-offs), whether the stops are
 re-planned after each shape step, number of shape evaluations. *Save to tool library...* keeps a
 tool (shape and ranges) for other projects.

@@ -667,6 +667,7 @@ class Viewport(QWidget):
         for a, T_flange_link in getattr(self, "_tool_links", []):
             a.user_matrix = T_world_flange @ T_flange_link
         self._T_world_flange = T_world_flange
+        self._pose_preview()  # a tool design shown (GitHub #8) moves with the flange
         self._pose_frames()  # the base and TCP frames follow the robot
 
     def _draw_robot(self, doc) -> None:
@@ -722,7 +723,54 @@ class Viewport(QWidget):
                 "tool", to_pv(hl.mesh), np.eye(4), color=TOOL_COLOR, specular=0.35, specular_power=20
             )
             self._tool_links.append((a, T_fh @ hl.T_head_link))
+        # the connector tube from the flange mount to the head (GitHub #8); see-through when it is
+        # not collision geometry
+        self._connector_actor = None
+        m = tm.extension_mesh()
+        if m is not None:
+            ext = tm.ee.extension
+            a = self._add(
+                "tool",
+                to_pv(m),
+                np.eye(4),
+                color=TOOL_COLOR,
+                opacity=1.0 if ext.collision else 0.45,
+                specular=0.35,
+                specular_power=20,
+            )
+            self._tool_links.append((a, np.eye(4)))
+            self._connector_actor = a
         self._pose_robot()
+        if self.preview_actor is not None:
+            self._pose_preview()
+
+    @property
+    def connector_actor(self):
+        return getattr(self, "_connector_actor", None)
+
+    @property
+    def preview_actor(self):
+        return getattr(self, "_preview_actor", None)
+
+    def preview_connector(self, values) -> None:
+        """Show a connector shape (a tool optimizer design) see-through over the tool; None: hide."""
+        old = self.preview_actor
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+        self._preview_actor = None
+        tm = self.doc.tool_model() if self.doc is not None and values is not None else None
+        m = tm.extension_mesh(values) if tm is not None else None
+        if m is not None:
+            self._preview_actor = self.plotter.add_mesh(
+                to_pv(m), color="#3ec7e0", opacity=0.55, pickable=False, reset_camera=False
+            )
+            self._pose_preview()
+        self.plotter.render()
+
+    def _pose_preview(self) -> None:
+        T = getattr(self, "_T_world_flange", None)
+        if self.preview_actor is not None and T is not None:
+            self.preview_actor.user_matrix = np.asarray(T, float)
 
     def _draw_axis(self, doc) -> None:
         bodies = self._axis_bodies(doc) or []

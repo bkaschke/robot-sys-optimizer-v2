@@ -106,6 +106,7 @@ class Extension(_Model):
     theta2_deg: Range = (0.0, 0.0)  # v8 T16 (bent2)
     d2: Range = (0.0, 0.0)
     radius: float = Field(default=0.04, gt=0)
+    collision: bool = True  # GitHub #8: the connector tube is collision geometry
     nominal: ExtensionValues = Field(default_factory=ExtensionValues)
 
     @model_validator(mode="after")

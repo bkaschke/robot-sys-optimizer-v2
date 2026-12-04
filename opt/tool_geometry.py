@@ -214,7 +214,7 @@ def _optimize_tool(
     x = ee.extension
     if st.keep is not None and x.type == "pose":
         raise ValueError(
-            "a head-pose tool re-plans the stops for every candidate: use 'tool and stops together'"
+            "a free-spline tool re-plans the stops for every candidate: use 'tool and stops together'"
         )
     if x.type == "pose":  # v2: head pose x y z rx ry rz, best overall cost (opt.tool_pose)
         from opt.tool_pose import POSE_KEYS, optimize_pose, pose_label
