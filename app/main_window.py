@@ -575,6 +575,7 @@ class MainWindow(QMainWindow):
         self.quote.refresh()
         if item in ("results", "targets"):
             self.results.refresh()
+        if item in ("results", "targets", "robot"):
             self.paths.document_changed(item)
         if item in ("changer", "feedback", "markers", "targets", "tool", "robot"):
             self.real.refresh()
