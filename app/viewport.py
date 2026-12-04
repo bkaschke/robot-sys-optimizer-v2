@@ -192,7 +192,7 @@ class Viewport(QWidget):
 
     def _part_mesh_changed(self) -> bool:
         part = self.doc.project.part
-        return getattr(self, "_part_src", None) != (part.mesh, part.units)
+        return getattr(self, "_part_src", None) != (part.mesh, part.units, part.scale)
 
     # --- selection on the part ------------------------------------------------------------
 
@@ -514,7 +514,7 @@ class Viewport(QWidget):
             self._cov_actor = None
         self._part_full = self._part_lod = self._part_actor = None
         part = doc.project.part
-        self._part_src = None if part is None else (part.mesh, part.units)
+        self._part_src = None if part is None else (part.mesh, part.units, part.scale)
         if part is None:
             return
         pd = to_pv(doc.part_mesh())

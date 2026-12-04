@@ -41,6 +41,10 @@ walkthrough* highlights the next thing to do.
   right-click it to move it to another corner of the view. Both are remembered.
 - **Paths** (model tree, once paths are built): untick it, or right-click ▸ *Hide*, to hide the
   path preview; saved with the project.
+- **Part units and scale**: after File ▸ *Import part* the window asks the file's units (mm, m or
+  in; each shows the part size it gives) and a custom scale. A STEP file brings its own units, so
+  only the scale applies. Change them later with right-click *Part* ▸ *Units / scale...*: one undo
+  step; the target points stay on the surface and plans are cleared.
 - **Delete the part**: right-click *Part* ▸ *Delete part...* (or select it and press Delete). Its
   target groups and plans go with it; the robot, tool, system and stay-out zones stay. One undo
   step brings it all back. File ▸ *Import part* loads a new one.

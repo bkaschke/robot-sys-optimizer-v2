@@ -119,7 +119,8 @@ class PropertiesPanel(QWidget):
             name = doc.project.part.mesh.replace("\\", "/").rsplit("/", 1)[-1]
             return (
                 f"{name}: {ex[0]:.0f} x {ex[1]:.0f} x {ex[2]:.0f} mm, {len(m.faces)} triangles "
-                f"(file units: {doc.project.part.units})."
+                f"(file units: {doc.project.part.units}, scale {doc.project.part.scale:g}; right-click "
+                "Part ▸ Units / scale... to change)."
             )
         if k == "targets":
             return f"{len(value.points)} points in {len(value.groups)} group(s)."

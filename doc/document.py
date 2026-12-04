@@ -252,8 +252,13 @@ class Document:
                 from core.step_faces import load_step
 
                 sm = load_step(path)
+                if part.scale != 1.0:
+                    sm.mesh.apply_scale(part.scale)
                 return sm.mesh, sm.face_of
-            return load_mesh(path, part.units), None
+            mesh = load_mesh(path, part.units)
+            if part.scale != 1.0:
+                mesh.apply_scale(part.scale)
+            return mesh, None
 
         return self._cached("part_geometry", "part", make)
 

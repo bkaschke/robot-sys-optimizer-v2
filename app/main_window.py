@@ -660,8 +660,8 @@ class MainWindow(QMainWindow):
         f, _ = QFileDialog.getOpenFileName(
             self, "Import part", "", "Parts (*.step *.stp *.stl *.obj *.ply);;All files (*)"
         )
-        if f:
-            self.import_part(Path(f))
+        if f and self.import_part(Path(f)):
+            self.units_dialog()  # GitHub #1: the units (and scale), with the size each gives
 
     def import_part(self, path: Path) -> bool:
         """Load a STEP or mesh part (one undo step). Target points are kept; group generators
@@ -708,9 +708,35 @@ class MainWindow(QMainWindow):
             return []
         from PySide6.QtGui import QAction
 
+        u = QAction("Units / scale...", self)
+        u.triggered.connect(lambda: self.units_dialog())
         a = QAction("Delete part...", self)
         a.triggered.connect(lambda: self.delete_part())
-        return [a]
+        return [u, a]
+
+    def units_dialog(self) -> bool:
+        """Ask the part's units and scale (GitHub #1); one undo step when they change."""
+        if self.doc is None or self.doc.get("part") is None:
+            return False
+        from PySide6.QtWidgets import QDialog
+
+        from app.part_units_dialog import UnitsDialog
+
+        d = UnitsDialog(self, self.doc)
+        if d.exec() != QDialog.DialogCode.Accepted:
+            return False
+        return self.set_part_units(*d.values())
+
+    def set_part_units(self, units: str, scale: float) -> bool:
+        from doc.part_units import rescaled, size_text
+
+        values = rescaled(self.doc, units, scale)
+        if not values:
+            return False
+        self.undo_stack.push(QtCommand(SetItems(self.doc, values, f"Units {units}, scale {scale:g}")))
+        self.view.view("iso")
+        self.say(f"Part size: {size_text(self.doc.part_mesh().extents)}")
+        return True
 
     def delete_part(self, confirm: bool = True) -> bool:
         """Remove the part and what was made on it: target groups and points, plans and paths (GitHub
