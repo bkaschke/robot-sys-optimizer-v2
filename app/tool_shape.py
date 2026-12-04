@@ -1,11 +1,13 @@
-"""Setup ▸ End effector ▸ Tool shape (phase 14, Advanced mode): the parametric connector between
-the flange and the tool head. Each value's min / max bounds the tool optimizer (Plan ▸ Tool shape);
-the nominal is the shape drawn now. Each edit is one undo step."""
+"""Setup ▸ End effector ▸ Connector (phase 14; GitHub #8: shown in every mode): the parametric
+connector between the flange and the tool head. Each value's min / max bounds the tool optimizer
+(Plan ▸ Tool shape); the nominal is the shape drawn now (drag its end with the handle: select the
+tool in the model tree). Each edit is one undo step."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -26,7 +28,7 @@ COLS = ("Value", "Min", "Max", "Now")
 
 class ToolShape(QGroupBox):
     def __init__(self, window):
-        super().__init__("Tool shape (optimizer ranges)")
+        super().__init__("Connector (flange to tool head)")
         self.w = window
         self._loading = False
         lay = QVBoxLayout(self)
@@ -43,6 +45,13 @@ class ToolShape(QGroupBox):
         self.radius.setToolTip("Radius of the connector tube (collision checks).")
         self.radius.valueChanged.connect(lambda v: None if self._loading else self.set_radius(v))
         f.addRow("Tube radius", self.radius)
+        self.collision = QCheckBox("Collision geometry")
+        self.collision.setToolTip(
+            "Check the connector tube (its radius along the spline) for collisions. Off: only the "
+            "tool head counts, the tube is drawn see-through."
+        )
+        self.collision.toggled.connect(lambda on: None if self._loading else self.set_collision(on))
+        f.addRow(self.collision)
         lay.addLayout(f)
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
@@ -76,6 +85,7 @@ class ToolShape(QGroupBox):
             x = ee.extension
             self.kind.setCurrentIndex(max(self.kind.findData(x.type), 0))
             self.radius.setValue(x.radius * 1000)
+            self.collision.setChecked(x.collision)
             keys = self.keys()
             self.table.setRowCount(len(keys))
             for i, k in enumerate(keys):
@@ -143,6 +153,12 @@ class ToolShape(QGroupBox):
         f = ts.FIELDS[key][1]
         return self._try(
             lambda ee: ts.set_nominal(ee, key, v / f), f"{ts.FIELDS[key][0]} {v:g} {ts.unit(key)}"
+        )
+
+    def set_collision(self, on: bool) -> bool:
+        return self._try(
+            lambda ee: ts.set_collision(ee, on),
+            "Connector " + ("checked" if on else "not checked") + " for collisions",
         )
 
     def set_radius(self, mm: float) -> bool:

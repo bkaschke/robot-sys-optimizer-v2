@@ -94,6 +94,7 @@ class Document:
         self._extras = {k: self._check_extra(k, v) for k, v in (extras or {}).items()}
         self.revision = 0
         self.listeners: list[Callable[[str], None]] = []
+        self.note = ""  # a message for the user from the last edit (doc.commands: plans cleared)
         self._cache: dict[str, tuple[str, object]] = {}
 
     # --- items ------------------------------------------------------------------------------
@@ -130,6 +131,10 @@ class Document:
         self.revision += 1
         for fn in list(self.listeners):
             fn(item)
+
+    def take_note(self) -> str:
+        n, self.note = self.note, ""
+        return n
 
     def validate(self, values: dict) -> None:
         """Raise ``ValueError`` if setting these items (item -> value) would be refused; changes
@@ -247,8 +252,13 @@ class Document:
                 from core.step_faces import load_step
 
                 sm = load_step(path)
+                if part.scale != 1.0:
+                    sm.mesh.apply_scale(part.scale)
                 return sm.mesh, sm.face_of
-            return load_mesh(path, part.units), None
+            mesh = load_mesh(path, part.units)
+            if part.scale != 1.0:
+                mesh.apply_scale(part.scale)
+            return mesh, None
 
         return self._cached("part_geometry", "part", make)
 
@@ -312,11 +322,25 @@ class Document:
         from core.carrier import Carrier
 
         s = self.get("system")
-        if s.drive == "diff" and self.project.base.carrier == "mobile":
+        base = self._mobile_base()
+        if s.drive == "diff" and base.carrier == "mobile":
             from doc.system import DiffDriveCarrier
 
-            return DiffDriveCarrier(self.project.base, self.T_world_base(), resolve=self.resolve)
-        return Carrier(self.project.base, self.T_world_base(), resolve=self.resolve)
+            return DiffDriveCarrier(base, self.T_world_base(), resolve=self.resolve)
+        return Carrier(base, self.T_world_base(), resolve=self.resolve)
+
+    def _mobile_base(self):
+        """The axis; a mobile base's travel widened to wherever the part is (GitHub #14)."""
+        base = self.project.base
+        if base.carrier != "mobile" or base.mode != "movable" or self.project.part is None:
+            return base
+        from doc.plan import part_footprint
+        from doc.system import mobile_area
+
+        r = self.project.robot
+        spec = self.robot_model().spec if r is not None else None
+        reach = float(getattr(spec, "reach_m", None) or 2.0)
+        return mobile_area(base, part_footprint(self), reach)
 
 
 def _extras() -> dict:

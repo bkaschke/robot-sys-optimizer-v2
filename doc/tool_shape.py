@@ -14,7 +14,7 @@ TYPE_LABELS = {
     "straight": "Straight (length)",
     "bent": "Bent (length, bend, offset, roll)",
     "bent2": "Two bends",
-    "pose": "Head pose (x, y, z, rx, ry, rz)",
+    "pose": "Free spline (head x, y, z, rx, ry, rz)",
 }
 # key: (label, GUI units per SI unit)
 FIELDS = {
@@ -91,6 +91,47 @@ def set_nominal(ee: EndEffector, key: str, value: float) -> EndEffector:
     v = float(np.clip(float(value), lo, hi))
     x = ee.extension
     return _with_ext(ee, nominal=x.nominal.model_copy(update={key: v}))
+
+
+def set_collision(ee: EndEffector, on: bool) -> EndEffector:
+    """Whether the connector tube counts in collision checks (GitHub #8)."""
+    return _with_ext(ee, collision=bool(on))
+
+
+# handle drags (GitHub #8): (kind, axis of the mount frame) -> value; amounts in m / rad
+DRAG_KEYS = {
+    "pose": {
+        ("move", 0): "x",
+        ("move", 1): "y",
+        ("move", 2): "z",
+        ("turn", 0): "rx_deg",
+        ("turn", 1): "ry_deg",
+        ("turn", 2): "rz_deg",
+    },
+    "bent": {("move", 2): "L", ("move", 1): "d", ("turn", 0): "theta_deg", ("turn", 2): "roll_deg"},
+    "bent2": {("move", 2): "L", ("move", 1): "d", ("turn", 0): "theta_deg", ("turn", 2): "roll_deg"},
+    "straight": {("move", 2): "L", ("turn", 2): "roll_deg"},
+}
+
+
+def drag_key(ee: EndEffector, kind: str, axis: int) -> str | None:
+    """The value a handle drag changes, or None when the arrow / ring is not part of this tool
+    or its range is fixed."""
+    k = DRAG_KEYS.get(ee.extension.type, {}).get((kind, int(axis)))
+    if k is None:
+        return None
+    lo, hi = getattr(ee.extension, k)
+    return k if hi - lo > 1e-12 else None
+
+
+def drag_value(ee: EndEffector, kind: str, axis: int, amount: float) -> EndEffector:
+    """``ee`` with the nominal moved by a handle drag of ``amount`` (m along / rad about a mount
+    axis), kept inside its range; unchanged when the drag does not apply."""
+    k = drag_key(ee, kind, axis)
+    if k is None:
+        return ee
+    v = getattr(ee.extension.nominal, k) + (np.degrees(amount) if k.endswith("_deg") else float(amount))
+    return set_nominal(ee, k, v)
 
 
 def set_radius(ee: EndEffector, radius_m: float) -> EndEffector:

@@ -106,6 +106,7 @@ class Extension(_Model):
     theta2_deg: Range = (0.0, 0.0)  # v8 T16 (bent2)
     d2: Range = (0.0, 0.0)
     radius: float = Field(default=0.04, gt=0)
+    collision: bool = True  # GitHub #8: the connector tube is collision geometry
     nominal: ExtensionValues = Field(default_factory=ExtensionValues)
 
     @model_validator(mode="after")
@@ -199,6 +200,7 @@ class EndEffector(_Model):
 class Part(_Model):
     mesh: str
     units: Literal["m", "mm", "in"] = "m"
+    scale: float = Field(default=1.0, gt=0)  # custom scale on top of the units (GitHub #1)
     pose: Pose = Field(default_factory=Pose)
     collision_keep: list[int] = Field(default_factory=list)  # faces kept at full detail for collision
     # v9: the part's collision mesh made in the Package builder (same frame and units as ``mesh``)

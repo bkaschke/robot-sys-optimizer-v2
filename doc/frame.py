@@ -25,6 +25,8 @@ class FrameRow:
     own: bool = False
     error: str = ""
     plans: list = field(default_factory=list)  # (Solution, results), best first
+    short: int = 0  # unreached points the axis length leaves out (GitHub #14)
+    lengthened: bool = False  # Adaptive length lengthened this frame's axis
 
 
 def why_not_frames(doc) -> str | None:
@@ -68,6 +70,7 @@ def find_frames(
 ) -> list[FrameRow]:
     from core.robot import Robot
     from core.standoff import footprint
+    from doc.axis_length import adapted, short_ids
     from doc.plan import PlanRequest, obstacles, plan, world_targets
     from opt.frame_place import FrameSettings, frame_text, pick_top, rank_frames
     from opt.reachability import map_for_tcps
@@ -112,12 +115,20 @@ def find_frames(
         robot = seat(doc, f.base)
         row = FrameRow(text, f.base, robot, f.uncovered, f.stops, total=total, own=f.own)
         try:
-            out = plan(with_frame_doc(doc, f.base, robot), PlanRequest(preset=preset), None, stop)
+            fdoc = with_frame_doc(doc, f.base, robot)
+            longer = adapted(fdoc)  # Adaptive length: this frame's axis lengthened to the part
+            if longer is not None:
+                row.base = longer[0]
+                row.robot = seat(doc, row.base)
+                row.lengthened = True
+                fdoc = with_frame_doc(doc, row.base, row.robot)
+            out = plan(fdoc, PlanRequest(preset=preset), None, stop)
             if out.plans:
                 row.plans = list(out.plans)
                 best = out.plans[0][0]
                 row.stations, row.reached = len(best.stations), len(best.assignment)
                 row.cost = float(best.cost)
+                row.short = len(short_ids(fdoc, best.unreached)) if longer is None else 0
             else:
                 row.error = out.status or "no plan"
         except Exception as e:  # noqa: BLE001 - one frame failing is a row

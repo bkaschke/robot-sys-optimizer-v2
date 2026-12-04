@@ -110,12 +110,20 @@ class MainWindow(QMainWindow):
 
         self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
         self.tree.item_selected.connect(self.mover.attach)
+        self.tree.selection_cleared.connect(lambda: self.mover.attach(None))
+        self.tools.points_changed.append(self._points_changed)
         self.tree.overlays = self.plan.overlay_rows
+        self.tree.paths_row = self._paths_row
         from app.view_menu import view_actions
 
         self.tree.extra_actions = lambda item_id: (
-            view_actions(self, item_id) + collision_actions(self, item_id) + self.plan.tree_actions(item_id)
+            view_actions(self, item_id)
+            + collision_actions(self, item_id)
+            + self.plan.tree_actions(item_id)
+            + self._part_actions(item_id)
+            + self._handle_actions(item_id)
         )
+        self.tree.delete_requested.connect(lambda k: self.delete_part() if k == "part" else None)
         self.docks: dict[str, QDockWidget] = {}
         for title, w, area in (
             ("Model", self.tree, Qt.DockWidgetArea.LeftDockWidgetArea),
@@ -282,7 +290,8 @@ class MainWindow(QMainWindow):
         self.walk_action.setCheckable(True)
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
-        self._act(e, "&Clear the selection", lambda: self.tools.clear(), "Esc")
+        self.clear_action = self._act(e, "&Clear the selection", self.clear_selection, "Esc")
+        self.delete_action = self._act(e, "&Delete selected targets", self.delete_key, "Del")
         self.mode_group = QActionGroup(self)
         self.mode_actions = {}
         for mode in MODES:
@@ -536,15 +545,22 @@ class MainWindow(QMainWindow):
         self.undo_stack.push(QtCommand(SetItem(self.doc, "view", st.model_copy(update={"frames": fr}), text)))
 
     def _doc_changed(self, item: str) -> None:
+        if item == "results":
+            note = self.doc.take_note()
+            if note:
+                self.say(note)
         self.view.refresh(item)
         if item == "view":
             self.world_frame_action.setChecked("world" in self.doc.get("view").frames)
+            if self.paths.path_view.visible != self.doc.get("view").show_paths:
+                self.paths.path_view.set_visible(self.doc.get("view").show_paths)
         if item in ("part", "stayouts"):
             self.mover.follow()
         if item == "part":
             self.tools.document_changed()
         if item in ("targets", "features", "part"):
             self.targets.refresh()
+            self.tools.prune_points()
         if item in ("robot", "axis", "system", "tool", "stayouts", "cycle"):
             self.setup.refresh()
         if item in ("robot", "axis", "tool"):
@@ -641,8 +657,8 @@ class MainWindow(QMainWindow):
         f, _ = QFileDialog.getOpenFileName(
             self, "Import part", "", "Parts (*.step *.stp *.stl *.obj *.ply);;All files (*)"
         )
-        if f:
-            self.import_part(Path(f))
+        if f and self.import_part(Path(f)):
+            self.units_dialog()  # GitHub #1: the units (and scale), with the size each gives
 
     def import_part(self, path: Path) -> bool:
         """Load a STEP or mesh part (one undo step). Target points are kept; group generators
@@ -667,19 +683,157 @@ class MainWindow(QMainWindow):
         self.say(f"{Path(path).name}: {len(self.doc.part_mesh().faces)} triangles")
         return True
 
+    def clear_selection(self) -> None:
+        """Esc: the surface selection, and the move handle (GitHub #11)."""
+        self.tools.clear()
+        self.tools.clear_points()
+        self.hide_handle()
+
+    def hide_handle(self) -> None:
+        """Esc: the move handle goes and the tree row is no longer selected."""
+        if self.mover.item is not None:
+            self.tree.clearSelection()
+            self.mover.attach(None)
+
+    def _handle_actions(self, item_id: str) -> list:
+        """Right-click on the part / a stay-out zone: Show or Hide move handle (GitHub #11)."""
+        if not self.mover.movable(item_id):
+            return []
+        from PySide6.QtGui import QAction
+
+        shown = self.mover.item == item_id and self.mover.gizmo.visible
+        a = QAction("Hide move handle" if shown else "Show move handle", self)
+        a.triggered.connect(lambda: self.mover.attach(None if shown else item_id))
+        return [a]
+
+    def _part_actions(self, item_id: str) -> list:
+        if item_id != "part" or self.doc is None or self.doc.get("part") is None:
+            return []
+        from PySide6.QtGui import QAction
+
+        u = QAction("Units / scale...", self)
+        u.triggered.connect(lambda: self.units_dialog())
+        a = QAction("Delete part...", self)
+        a.triggered.connect(lambda: self.delete_part())
+        return [u, a]
+
+    def units_dialog(self) -> bool:
+        """Ask the part's units and scale (GitHub #1); one undo step when they change."""
+        if self.doc is None or self.doc.get("part") is None:
+            return False
+        from PySide6.QtWidgets import QDialog
+
+        from app.part_units_dialog import UnitsDialog
+
+        d = UnitsDialog(self, self.doc)
+        if d.exec() != QDialog.DialogCode.Accepted:
+            return False
+        return self.set_part_units(*d.values())
+
+    def set_part_units(self, units: str, scale: float) -> bool:
+        from doc.part_units import rescaled, size_text
+
+        values = rescaled(self.doc, units, scale)
+        if not values:
+            return False
+        self.undo_stack.push(QtCommand(SetItems(self.doc, values, f"Units {units}, scale {scale:g}")))
+        self.view.view("iso")
+        self.say(f"Part size: {size_text(self.doc.part_mesh().extents)}")
+        return True
+
+    def delete_part(self, confirm: bool = True) -> bool:
+        """Remove the part and what was made on it: target groups and points, plans and paths (GitHub
+        #10). The robot, tool, system and stay-out zones stay. One undo step."""
+        doc = self.doc
+        if doc is None or doc.get("part") is None:
+            self.say("There is no part to delete.")
+            return False
+        if confirm:
+            n, k = len(doc.get("targets").points), len(doc.get("results"))
+            ans = QMessageBox.question(
+                self,
+                "Delete part",
+                f"Delete the part with its {n} target point(s) and {k} plan(s)?\n\n"
+                "The robot, tool, system and stay-out zones stay. Edit ▸ Undo brings it all back.",
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return False
+        from core.schema import Targets
+
+        values = {"part": None, "targets": Targets(), "features": {}, "results": []}
+        self.undo_stack.push(QtCommand(SetItems(doc, values, "Delete part")))
+        self.say("Part deleted (Ctrl+Z brings it back). File ▸ Import part loads a new one.")
+        return True
+
     def add_point(self, p, n) -> None:
         self.targets.add_point(p, n)
 
     def delete_points(self, p, radius, n, stroke) -> None:
         self.targets.delete_points(p, radius, n, stroke)
 
+    def _paths_row(self):
+        if self.doc is None or not self.paths.path_view.actors:
+            return None
+        return self.doc.get("view").show_paths
+
+    def show_paths(self, on: bool) -> None:
+        """Show / hide the built paths (model tree "Paths"); saved in the view settings, undoable."""
+        from app.undo import QtCommand
+        from doc.commands import SetItem
+
+        st = self.doc.get("view")
+        if st.show_paths == bool(on):
+            return
+        text = "Show paths" if on else "Hide paths"
+        self.undo_stack.push(
+            QtCommand(SetItem(self.doc, "view", st.model_copy(update={"show_paths": bool(on)}), text))
+        )
+
     def _tree_visibility(self, item_id: str, on: bool) -> None:
         if item_id.startswith("overlay/"):  # a plan's show-on-part overlay
             self.plan.set_overlay(item_id, on)
+        elif item_id == "paths":
+            self.show_paths(on)
         else:
             self.view.set_visible(item_id, on)
 
+    def _points_changed(self) -> None:
+        """Picked targets (GitHub #3): drawn in the view; a clicked one selects its tree row."""
+        self.view.show_point_selection(self.tools.points)
+        pid = self.tools.picked
+        if pid is not None:
+            self.tree.select_point(pid)
+            self.props.show_item(f"point/{pid}")
+
+    def delete_selected_points(self) -> bool:
+        """Delete the picked targets: one undo step; they stay deleted when the group is remade."""
+        from doc.target_select import delete_ids
+
+        if self.doc is None or not self.tools.points:
+            return False
+        values = delete_ids(self.doc, self.tools.points)
+        if not values:
+            return False
+        n = len(self.tools.points)
+        self.tools.clear_points()
+        self.undo_stack.push(QtCommand(SetItems(self.doc, values, f"Delete {n} target(s)")))
+        self.say(f"{n} target(s) deleted (Ctrl+Z brings them back).")
+        return True
+
+    def delete_key(self) -> None:
+        """Delete: the picked targets, or the part when its tree row is selected."""
+        if self.tools.points:
+            self.delete_selected_points()
+        elif self.tree.current_id() == "part":
+            self.delete_part()  # asks first
+
     def _tree_selected(self, item_id: str) -> None:
+        if item_id.startswith("point/"):
+            self.tools.set_points({int(item_id.split("/", 1)[1])})
+            return
+        if item_id.startswith("more/"):
+            self.tree.more(item_id.split("/", 1)[1])
+            return
         if item_id.startswith("study/"):
             self.plan.select_key(item_id.split("/", 1)[1])
         elif item_id.startswith("targets/"):

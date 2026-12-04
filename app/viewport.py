@@ -69,6 +69,9 @@ class Viewport(QWidget):
         from app.view_cube import ViewCube
 
         self.cube = ViewCube(p)  # Fusion-like: click a face / edge / corner to look from there
+        gs = getattr(self, "graphics", None)
+        if gs is not None:
+            self.cube.set_simple(gs.simple_cube)
         self._floor = None
         iren = p.iren.interactor
         iren.AddObserver("StartInteractionEvent", lambda *_: self._lod(True))
@@ -129,6 +132,10 @@ class Viewport(QWidget):
             T = self.doc.T_world_part()
             for a in self.actors["part"] + self.actors["targets"]:
                 a.user_matrix = T
+            if getattr(self, "_psel_actor", None) is not None:  # picked targets (GitHub #3)
+                self._psel_actor.user_matrix = T
+            if self.band_actor is not None:  # the mobile standoff band follows the part (#5)
+                self._draw("axis")
             if self.doc.project.part is None or self._part_mesh_changed():
                 self._draw("part")
                 self._draw("targets")
@@ -189,7 +196,7 @@ class Viewport(QWidget):
 
     def _part_mesh_changed(self) -> bool:
         part = self.doc.project.part
-        return getattr(self, "_part_src", None) != (part.mesh, part.units)
+        return getattr(self, "_part_src", None) != (part.mesh, part.units, part.scale)
 
     # --- selection on the part ------------------------------------------------------------
 
@@ -216,6 +223,8 @@ class Viewport(QWidget):
 
     def _draw(self, key: str) -> None:
         self._clear(key)
+        if key == "axis":
+            self._remove_band()
         doc = self.doc
         if doc is None:
             return
@@ -332,6 +341,33 @@ class Viewport(QWidget):
                 a.SetVisibility(T is not None)
                 if T is not None:
                     a.user_matrix = T
+
+    @property
+    def point_selection_actor(self):
+        return getattr(self, "_psel_actor", None)
+
+    def show_point_selection(self, ids) -> None:
+        """The picked targets (GitHub #3) drawn as yellow dots over their markers; empty: none."""
+        old = getattr(self, "_psel_actor", None)
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+            self._psel_actor = None
+        doc = self.doc
+        ids = set(ids or ())
+        if ids and doc is not None:
+            P = np.array([p.p for p in doc.get("targets").points if p.id in ids], float).reshape(-1, 3)
+            if len(P):
+                self._psel_actor = self.plotter.add_points(
+                    P,  # part frame: follows the part (refresh)
+                    color="#ffd400",
+                    point_size=12,
+                    render_points_as_spheres=True,
+                    pickable=False,
+                    reset_camera=False,
+                    render=False,
+                )
+                self._psel_actor.user_matrix = np.asarray(doc.T_world_part(), float)
+        self.plotter.render()
 
     @property
     def highlight_actor(self):
@@ -511,7 +547,7 @@ class Viewport(QWidget):
             self._cov_actor = None
         self._part_full = self._part_lod = self._part_actor = None
         part = doc.project.part
-        self._part_src = None if part is None else (part.mesh, part.units)
+        self._part_src = None if part is None else (part.mesh, part.units, part.scale)
         if part is None:
             return
         pd = to_pv(doc.part_mesh())
@@ -558,7 +594,9 @@ class Viewport(QWidget):
             except Exception:  # noqa: BLE001
                 c = None
             if c is not None and c.kind != "static":
-                return c.T_world_base(c.clip(self.axis_v))
+                from doc.mobile_jog import free_clip
+
+                return c.T_world_base(free_clip(c, self.axis_v))  # a mobile base: no x / y limits
         return doc.T_world_base()
 
     def set_joints(self, q) -> None:
@@ -600,8 +638,10 @@ class Viewport(QWidget):
         if c.kind == "static":  # a pedestal / riser: carriage bodies under the fixed robot base
             T = c.T_world_carriage({})
             return c._bodies("carriage", T) + c._bodies("lift", T)
-        v = c.clip(self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
-        return c.moving_bodies(v) + c.static_bodies()
+        from doc.mobile_jog import free_clip
+
+        v = free_clip(c, self.axis_v if self.axis_v is not None else c.values_for_base(doc.T_world_base()))
+        return c.moving_bodies(v) + c.static_bodies()  # a mobile base: no x / y limits (GitHub #4)
 
     def set_axis(self, values: dict | None) -> None:
         self.base_T = None  # jogging the axis ends a played path pose
@@ -627,6 +667,7 @@ class Viewport(QWidget):
         for a, T_flange_link in getattr(self, "_tool_links", []):
             a.user_matrix = T_world_flange @ T_flange_link
         self._T_world_flange = T_world_flange
+        self._pose_preview()  # a tool design shown (GitHub #8) moves with the flange
         self._pose_frames()  # the base and TCP frames follow the robot
 
     def _draw_robot(self, doc) -> None:
@@ -682,13 +723,95 @@ class Viewport(QWidget):
                 "tool", to_pv(hl.mesh), np.eye(4), color=TOOL_COLOR, specular=0.35, specular_power=20
             )
             self._tool_links.append((a, T_fh @ hl.T_head_link))
+        # the connector tube from the flange mount to the head (GitHub #8); see-through when it is
+        # not collision geometry
+        self._connector_actor = None
+        m = tm.extension_mesh()
+        if m is not None:
+            ext = tm.ee.extension
+            a = self._add(
+                "tool",
+                to_pv(m),
+                np.eye(4),
+                color=TOOL_COLOR,
+                opacity=1.0 if ext.collision else 0.45,
+                specular=0.35,
+                specular_power=20,
+            )
+            self._tool_links.append((a, np.eye(4)))
+            self._connector_actor = a
         self._pose_robot()
+        if self.preview_actor is not None:
+            self._pose_preview()
+
+    @property
+    def connector_actor(self):
+        return getattr(self, "_connector_actor", None)
+
+    @property
+    def preview_actor(self):
+        return getattr(self, "_preview_actor", None)
+
+    def preview_connector(self, values) -> None:
+        """Show a connector shape (a tool optimizer design) see-through over the tool; None: hide."""
+        old = self.preview_actor
+        if old is not None:
+            self.plotter.remove_actor(old, render=False)
+        self._preview_actor = None
+        tm = self.doc.tool_model() if self.doc is not None and values is not None else None
+        m = tm.extension_mesh(values) if tm is not None else None
+        if m is not None:
+            self._preview_actor = self.plotter.add_mesh(
+                to_pv(m), color="#3ec7e0", opacity=0.55, pickable=False, reset_camera=False
+            )
+            self._pose_preview()
+        self.plotter.render()
+
+    def _pose_preview(self) -> None:
+        T = getattr(self, "_T_world_flange", None)
+        if self.preview_actor is not None and T is not None:
+            self.preview_actor.user_matrix = np.asarray(T, float)
 
     def _draw_axis(self, doc) -> None:
         bodies = self._axis_bodies(doc) or []
         self._axis_key = [(b.name, len(b.mesh.vertices)) for b in bodies]
         for b in bodies:
             self._add("axis", to_pv(b.mesh), b.T, color=CARRIER_COLOR, opacity=0.9, pickable=False)
+        self._draw_band(doc)
+
+    @property
+    def band_actor(self):
+        return getattr(self, "_band_actor", None)
+
+    def _draw_band(self, doc) -> None:
+        """The floor band a mobile base's facing side may stand in (GitHub #5), green."""
+        from doc.mobile_side import band_quads
+
+        try:
+            quads = band_quads(doc)
+        except Exception:  # noqa: BLE001 - no part mesh yet: no band
+            quads = []
+        self._remove_band()
+        if not quads:
+            return
+        pts = np.vstack([q for q, _s in quads])
+        faces = np.hstack([[4, 4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 3] for i in range(len(quads))])
+        # its own actor, not one of the carrier's bodies: playback moves those in place and
+        # colours them red in a collision
+        self._band_actor = self.plotter.add_mesh(
+            pv.PolyData(pts, faces=faces),
+            color="#30a46c",
+            opacity=0.35,
+            pickable=False,
+            reset_camera=False,
+            render=False,
+        )
+
+    def _remove_band(self) -> None:
+        a = getattr(self, "_band_actor", None)
+        if a is not None:
+            self.plotter.remove_actor(a, render=False)
+        self._band_actor = None
 
     def _draw_targets(self, doc) -> None:
         pts = doc.get("targets").points
@@ -806,6 +929,8 @@ class Viewport(QWidget):
         (p.enable_ssao if gs.ssao else p.disable_ssao)()
         (p.enable_shadows if gs.shadows else p.disable_shadows)()
         (p.enable_depth_peeling if gs.transparency else p.disable_depth_peeling)()
+        if getattr(self, "cube", None) is not None:
+            self.cube.set_simple(gs.simple_cube)
         self._apply_edges()
         p.render()
 

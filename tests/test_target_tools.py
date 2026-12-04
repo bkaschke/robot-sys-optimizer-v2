@@ -29,7 +29,7 @@ def test_toolbars_keep_orbit_and_face_only(win):
 
 def test_targets_panel_buttons(win):
     b = win.targets.tool_buttons
-    assert set(b) == set(EDIT)
+    assert set(b) == set(EDIT) | {"Select points", "Brush points", "Delete selected"}  # GitHub #3
     b["Fill +"].click()
     assert win.tools.mode == "Fill +" and b["Fill +"].isChecked()
     b["Delete points"].click()

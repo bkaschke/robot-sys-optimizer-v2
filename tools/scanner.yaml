@@ -11,7 +11,7 @@ T_flange_mount:
   - 0.0
   - 0.0
 extension:
-  type: straight
+  type: pose
   L:
   - 0.0
   - 0.4
@@ -25,20 +25,20 @@ extension:
   - 0.0
   - 0.0
   x:
-  - 0.0
-  - 0.0
+  - -0.1
+  - 0.1
   y:
-  - 0.0
-  - 0.0
+  - -0.1
+  - 0.1
   z:
   - 0.05
-  - 0.5
+  - 0.6
   rx_deg:
-  - 0.0
-  - 0.0
+  - -30.0
+  - 30.0
   ry_deg:
-  - 0.0
-  - 0.0
+  - -30.0
+  - 30.0
   rz_deg:
   - 0.0
   - 0.0
@@ -54,6 +54,7 @@ extension:
     rx_deg: 0.0
     ry_deg: 0.0
     rz_deg: 0.0
+  collision: true
 tcps:
 - name: sensor
   T_head_tcp:

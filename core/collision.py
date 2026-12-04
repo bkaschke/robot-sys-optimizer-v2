@@ -147,7 +147,8 @@ class CollisionScene:
         if tool is not None:
             fr = model.frames[robot.flange_frame_id]
             T_joint_flange = np.asarray(fr.placement.homogeneous)
-            for k, (a, b) in enumerate(tool.extension_segments(values)):
+            segs = tool.extension_segments(values) if tool.ee.extension.collision else []
+            for k, (a, b) in enumerate(segs):
                 length = float(np.linalg.norm(b - a))
                 T = trimesh.geometry.align_vectors([0, 0, 1], (b - a) / length)
                 T[:3, 3] = (a + b) / 2

@@ -130,7 +130,15 @@ class PlanPanel(QWidget):
         self.max_stations.setRange(1, 40)
         self.max_stations.setValue(4)
         self.max_stations.setToolTip("Most stations (stops) a plan may use; a fixed base always has one.")
+        self.max_stations.valueChanged.connect(self.set_max_stations)  # GitHub #12: saved, not reset
         f.addRow("Max stations", self.max_stations)
+        self.adaptive = QCheckBox("Adaptive length")
+        self.adaptive.setToolTip(
+            "Rail / gantry: before planning, lengthen the axis so the carriage can stand over every "
+            "target. Off: the axis keeps its length and the plan says how many points it leaves out."
+        )
+        self.adaptive.toggled.connect(self.set_adaptive)
+        f.addRow(self.adaptive)
         self.edge = QCheckBox("Check edge points of the best plan")
         self.edge.setToolTip("Also checks points between the targets where stations and zones meet.")
         f.addRow(self.edge)
@@ -300,6 +308,50 @@ class PlanPanel(QWidget):
         self.w.undo_stack.push(QtCommand(SetItem(doc, "optimizer", new, text)))
         return True
 
+    def set_adaptive(self, on: bool) -> bool:
+        doc = self.doc
+        if doc is None or doc.get("system").adaptive_length == bool(on):
+            return False
+        s = doc.get("system").model_copy(update={"adaptive_length": bool(on)})
+        text = "Adaptive length on" if on else "Adaptive length off"
+        self.w.undo_stack.push(QtCommand(SetItem(doc, "system", s, text)))
+        return True
+
+    def _adapt_axis(self) -> None:
+        """Adaptive length: lengthen the rail / gantry to the part first (its own undo step)."""
+        from doc.axis_length import adapted, describe
+
+        new = adapted(self.doc)
+        if new is None:
+            return
+        base, system = new
+        values = {"axis": base, "system": system}
+        robot = self.doc.get("robot")
+        if robot is not None:
+            from core.carrier import Carrier
+            from core.transforms import matrix_to_pose, pose_to_matrix
+
+            c = Carrier(base)
+            v = c.clip(c.values_for_base(pose_to_matrix(robot.base_pose)))
+            values["robot"] = robot.model_copy(update={"base_pose": matrix_to_pose(c.T_world_base(v))})
+        text = f"Adaptive length: {describe(base)}"
+        self.w.undo_stack.push(QtCommand(SetItems(self.doc, values, text)))
+        self.w.say(f"{text} (lengthened to reach the part).")
+
+    def set_max_stations(self, n: int) -> bool:
+        """Max stations is a project setting (one undo step; spinning the box merges into one)."""
+        doc = self.doc
+        if doc is None:
+            return False
+        opt = doc.get("optimizer")
+        if int(n) == opt.max_stations:
+            return False
+        new = opt.model_copy(update={"max_stations": int(n)})
+        self.w.undo_stack.push(
+            QtCommand(SetItem(doc, "optimizer", new, f"Max stations {int(n)}", merge="max-stations"))
+        )
+        return True
+
     def set_weight(self, name: str, value: float) -> bool:
         """One cost weight (one undo step); plans made before are then out of date."""
         w = self.doc.get("optimizer").weights
@@ -329,7 +381,16 @@ class PlanPanel(QWidget):
             self.tool_opt.update_state()
         if doc is None:
             return
+        self.max_stations.blockSignals(True)
         self.max_stations.setValue(doc.get("optimizer").max_stations)
+        self.max_stations.blockSignals(False)
+        from doc.axis_length import AXES
+
+        s = doc.get("system")
+        self.adaptive.blockSignals(True)
+        self.adaptive.setChecked(s.adaptive_length)
+        self.adaptive.blockSignals(False)
+        self.adaptive.setVisible(s.kind in AXES and doc.get("axis").mode == "movable")
         self._load_costs()
         zs = z_values(doc)
         self.z_note.setText(
@@ -549,6 +610,10 @@ class PlanPanel(QWidget):
             self.w.say(reason)
             self.status.setText(reason)
             return False
+        mover = getattr(self.w, "mover", None)
+        if mover is not None:
+            mover.attach(None)  # GitHub #11: no move handle while a plan runs
+        self._adapt_axis()
         req = self.request()
         check_edges = self.edge.isChecked()
 

@@ -29,12 +29,36 @@ walkthrough* highlights the next thing to do.
 - **Moving things**: select the part or a stay-out / speed zone (under *Stay-out zones*) in the
   model tree and drag the handle in the view: an arrow moves it along that world axis, a ring
   turns it. Moves snap to 10 mm / 5° (View ▸ *Snap moves* switches it); each drag is one undo
-  step. Exact values: *Properties...*.
+  step. Exact values: *Properties...*. The handle goes when nothing is selected, on Esc or when a
+  plan runs; right-click the item ▸ *Show move handle* / *Hide move handle*.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner
   to look from that side; the part under the mouse lights up first. Drag the cube to orbit the
-  view. The zoom stays.
+  view. The zoom stays. If the cube draws wrongly on your graphics card, tick *Simple view cube*
+  (View ▸ Graphics settings): no highlight under the mouse, clicks and drags still work.
+- **Colour key** (View ▸ *Colour key*): click its title to collapse it to one row (*[+]* opens it);
+  right-click it to move it to another corner of the view. Both are remembered.
+- **Paths** (model tree, once paths are built): untick it, or right-click ▸ *Hide*, to hide the
+  path preview; saved with the project.
+- **Part units and scale**: after File ▸ *Import part* the window asks the file's units (mm, m or
+  in; each shows the part size it gives) and a custom scale. A STEP file brings its own units, so
+  only the scale applies. Change them later with right-click *Part* ▸ *Units / scale...*: one undo
+  step; the target points stay on the surface and plans are cleared.
+- **Targets in the tree**: each target group lists its points (P1, P2, ...; 200 at a time, the
+  last row lists more). Click a point: it lights up in the view, and Properties shows its x, y, z
+  (mm) and rx, ry, rz (degrees) in the part coordinate system, with its normal (select the text to
+  copy it).
+- **Select targets** (Targets panel ▸ *Select points* / *Brush points*): picks targets, not the
+  surface, and only those facing you. *Select points*: click one (its tree row follows), Ctrl+click
+  to add or remove, or drag a loop around several (lasso). *Brush points*: paint over them (Ctrl:
+  unselect). **Delete** (key or *Delete selected*) deletes the picked targets in one undo step;
+  they stay deleted when the group is made again with other settings. Esc clears the pick.
+- **Delete the part**: right-click *Part* ▸ *Delete part...* (or select it and press Delete). Its
+  target groups and plans go with it; the robot, tool, system and stay-out zones stay. One undo
+  step brings it all back. File ▸ *Import part* loads a new one.
+- **Plans are cleared** when the part (or its position), the targets, the robot, the tool or the
+  system changes: the status bar says why, and Ctrl+Z brings them back.
 - Every change can be undone (Ctrl+Z) and redone (Ctrl+Y).
 
 ## Quote
@@ -95,15 +119,31 @@ system* ▸ *Add TCP here* puts a TCP exactly on one. *(advanced)* *Contact part
 allowed to touch the work), and *Collision geometry*: the package's mode, *Show collision shapes*
 (blue wireframe) and *Check* (names, stages, travel, meshes and their collision copies).
 
+*Max stations* (Plan panel) is saved with the project. **Where the base may go**: a mobile base
+is not held to a travel box; the planner looks all around the part (its outline plus the robot's
+reach). A rail or gantry keeps its length unless **Adaptive length** (Plan panel, rail / gantry) is on:
+then *Run* (and *Find position*) first lengthens the axis so the carriage can stand over every
+target (one undo step, the bodies follow). With it off, the plan (and the best position) says how
+many points were out of reach because the axis is too short.
+
 *Tool design* (Plan panel ▸ *Optimizer*): two versions. **Tool only (keep the plan's stops)**
 changes only the tool, for the stops of the plan chosen in the list (run a station plan first): the
 robot, rail and gantry positions stay. **Tool and stops together** plans the stops with each tool
 shape, so both change. Each finds the **shortest tool** that reaches the targets, then the best
-**bend / offset / roll** (or head pose; tool only does not do head-pose tools), within the
-ranges set in Setup ▸ *Tool shape* *(advanced)*: per value a min and max (equal values fix it) and
+**bend / offset / roll** (or the free spline's head pose; tool only does not do spline tools),
+within the ranges set in Setup ▸ *Connector*: per value a min and max (equal values fix it) and
 the value used now. The best designs are listed with points reached, stops and cost, plus how
-many points each tried length reaches. Double-click a design (or *Use this design*) to give the
-tool that shape and take its plan — one undo step. *(advanced)*: shape search method (CMA-ES,
+many points each tried length reaches. Click a design to see its connector drawn see-through
+(blue) on the tool; double-click it (or *Use this design*) to give the tool that shape and take
+its plan — one undo step.
+
+**Connector** (Setup ▸ End effector): the tube between the flange and the tool head, drawn in the
+view (red when it collides). *Shape*: straight, bent, two bends or a **free spline** (the head's
+x, y, z and rx, ry, rz relative to the mount; the tube follows a smooth spline to it; the sample
+tools use it). *Tube radius*: the collision radius along the connector. *Collision geometry*: off
+leaves the tube out of collision checks (drawn see-through). Select the tool in the model tree to
+drag the connector's end with the handle: arrows move the head, rings turn it, each inside its
+range, one undo step per drag. *(advanced)*: shape search method (CMA-ES,
 Bayesian), objective (weighted cost or a Pareto front of trade-offs), whether the stops are
 re-planned after each shape step, number of shape evaluations. *Save to tool library...* keeps a
 tool (shape and ranges) for other projects.
@@ -142,6 +182,10 @@ These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+  **Mobile base: side and standoff**: tick the robot side(s) that may face the part, the part
+  sides it may work from (none ticked: all) and the standoff range (base outline to part outline,
+  top view). The planner then stops the base along the part's edge with that side parallel to it;
+  the allowed band is drawn green on the floor. No robot side ticked: the base may stand anywhere.
   *Import URDF...* (beside the robot list): a robot from a URDF folder or .zip with its meshes,
   copied into the project (the flange is the end of the longest chain). It uses a numeric IK:
   display, jogging and the reach check work; planning needs a built-in robot and says so.
@@ -152,6 +196,10 @@ These panels are for placing and comparing by hand:
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
   *Mode*: **Continuous** moves while a - / + button is held, at the *Speed* (100 % = 250 mm/s
   along an axis, 45°/s about one or per joint); **Step** moves one increment (mm / °) per click.
+  A **mobile base** drives without X / Y limits (type any position in mm). *Drive*: the arrows
+  move it one step (10 to 500 mm) or turn it (1 to 15°), held to repeat, in the base's frame
+  (forward = its front) or the world's; the **joystick pad** drives while you drag its dot (the
+  further from the centre, the faster, up to 0.5 m/s) and the slider under it turns the base.
 - **Plan** panel ▸ *Optimizer*: *Quick (cost based, no refinement)*, *Cost based (refined, zoned)*,
   *Rule based*, *Check only* (from where the base is now), and the two *Tool design* versions (see
   above). Only the settings the chosen optimizer uses are shown: the Costs for the cost-based ones

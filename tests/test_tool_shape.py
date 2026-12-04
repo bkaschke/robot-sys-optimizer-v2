@@ -11,7 +11,7 @@ def test_shape_edits():
     from core.tool import load_tool
     from doc import tool_shape as ts
 
-    ee = load_tool("orbital_sander")
+    ee = ts.set_type(load_tool("orbital_sander"), "bent")  # the sample tool is a spline (GitHub #8)
     assert ee.extension.type == "bent" and "L" in ts.free_keys(ee)
     e2 = ts.set_range(ee, "L", 0.1, 0.3)
     assert e2.extension.L == (0.1, 0.3) and 0.1 <= e2.extension.nominal.L <= 0.3
@@ -30,7 +30,7 @@ def test_library_round_trip(tmp_path, monkeypatch):
     import core.tool as ct
     from doc import tool_shape as ts
 
-    ee = ts.set_range(ct.load_tool("orbital_sander"), "L", 0.12, 0.2)
+    ee = ts.set_range(ts.set_type(ct.load_tool("orbital_sander"), "bent"), "L", 0.12, 0.2)
     monkeypatch.setattr(ct, "TOOLS_DIR", tmp_path)
     ct.save_tool(ee, "my_sander")
     assert ct.list_tools() == ["my_sander"]
@@ -53,7 +53,7 @@ def test_setup_tool_shape(qtbot, monkeypatch, tmp_path):
         w.set_advanced(False)
         assert w.open_folder(ROOT / "examples" / "rail_long_part")
         sh = w.setup.tool_shape
-        assert sh.isHidden()
+        assert not sh.isHidden()  # the connector is shown in every mode (GitHub #8)
         w.set_advanced(True)
         assert not sh.isHidden()
         assert sh.table.rowCount() == len(sh.keys())

@@ -61,3 +61,18 @@ def test_missing_input(win):
     win.new_document()
     assert not win.plan.run(block=True)
     assert "robot" in win.hint.text().lower()
+
+
+def test_max_stations_kept(win):
+    """GitHub #12: Max stations stays as set when costs change, tabs switch or the panel refreshes."""
+    p = win.plan
+    p.max_stations.setValue(14)
+    assert win.doc.get("optimizer").max_stations == 14  # saved with the project
+    p.set_weight(next(iter(win.doc.get("optimizer").weights.model_dump())), 3.0)
+    p.refresh()
+    win.docks["Results"].raise_()
+    win.docks["Plan"].raise_()
+    assert p.max_stations.value() == 14
+    win.undo_stack.undo()  # the cost
+    win.undo_stack.undo()  # the max stations
+    assert win.doc.get("optimizer").max_stations == 4 and p.max_stations.value() == 4

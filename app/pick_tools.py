@@ -7,7 +7,10 @@
 - **Brush + / −**: left-drag paints / erases the triangles within the brush radius (a ring shows the
   brush; triangles turned more than 90 deg away are left alone: not the back of a thin part);
 - **Fill + / −**: click to add / remove the connected smooth region (edges up to the fill angle);
-- **Add point / Delete points**: put one target on the surface / delete the targets near the cursor.
+- **Add point / Delete points**: put one target on the surface / delete the targets near the cursor;
+- **Select points / Brush points** (GitHub #3): pick *targets*, not the surface: click one (Ctrl+click
+  adds or removes), drag a loop around some (lasso), or paint over them; only targets facing the
+  camera are taken. Delete (key or the Targets panel button) deletes the picked ones.
 
 While a tool is on, the middle button orbits (left is the tool), right-drag and the wheel zoom.
 Selections are triangle ids of the part mesh in the part frame. Selecting is view state (no undo);
@@ -24,9 +27,25 @@ import vtk
 
 from core.mesh_select import grow_region
 from core.surface_grid import FacePainter
+from doc.target_select import front_facing, in_polygon, nearest, within
 
-MODES = ("Orbit", "Face", "Brush +", "Brush −", "Fill +", "Fill −", "Add point", "Delete points")
+MODES = (
+    "Orbit",
+    "Face",
+    "Brush +",
+    "Brush −",
+    "Fill +",
+    "Fill −",
+    "Add point",
+    "Delete points",
+    "Select points",
+    "Brush points",
+)
 BRUSH_MODES = ("Brush +", "Brush −", "Delete points")
+POINT_MODES = ("Select points", "Brush points")
+CLICK_PX = 10  # a click takes the nearest target within this many pixels
+BRUSH_PX = 25  # Brush points: the brush radius on the screen
+LASSO_MIN_PX = 4  # a press that moves less than this is a click, not a lasso
 HINTS = {
     "Orbit": "Left-drag rotates, middle-drag pans, wheel zooms.",
     "Face": "Click a face of the part to select it (again to unselect). Middle-drag rotates.",
@@ -36,6 +55,9 @@ HINTS = {
     "Fill −": "Click the part to unselect a smooth region. Middle-drag rotates.",
     "Add point": "Click the part to add one target there.",
     "Delete points": "Click or drag over targets to delete them.",
+    "Select points": "Click a target to select it (Ctrl+click adds / removes); drag a loop around "
+    "targets to select them. Delete deletes the selected targets. Middle-drag rotates.",
+    "Brush points": "Paint over targets to select them (Ctrl: unselect). Delete deletes them.",
 }
 
 
@@ -56,6 +78,11 @@ class PickTools:
         self.fill_deg = 20.0
         self.selected: set[int] = set()
         self.selection_changed: list[Callable[[], None]] = []
+        self.points: set[int] = set()  # picked target ids (GitHub #3)
+        self.picked: int | None = None  # the target a click just took (its tree row follows)
+        self.points_changed: list[Callable[[], None]] = []
+        self._lasso: list[tuple[int, int]] = []
+        self._lasso_actor = None
         self.stroke = 0
         self._painter = None
         self._painter_of = None
@@ -93,6 +120,7 @@ class PickTools:
         if mode not in MODES:
             raise ValueError(mode)
         self.mode = mode
+        self._draw_lasso([])
         if mode not in BRUSH_MODES:
             self.ring.SetVisibility(False)
         self.say(HINTS[mode])
@@ -177,6 +205,98 @@ class PickTools:
             return
         self._changed()
 
+    # --- target points (GitHub #3) ---------------------------------------------------------
+
+    def projected(self) -> tuple[np.ndarray, np.ndarray]:
+        """(display x y of every target, n x 2; True where it faces the camera), targets in the
+        document's order."""
+        doc = self.view.doc
+        pts = doc.get("targets").points if doc is not None else []
+        if not pts:
+            return np.zeros((0, 2)), np.zeros(0, bool)
+        T = doc.T_world_part()
+        P = np.array([p.p for p in pts], float) @ T[:3, :3].T + T[:3, 3]
+        N = np.array([p.n for p in pts], float) @ T[:3, :3].T
+        ren = self.view.plotter.renderer
+        cam = ren.GetActiveCamera()
+        m = cam.GetCompositeProjectionTransformMatrix(ren.GetTiledAspectRatio(), -1, 1)
+        M = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
+        h = np.c_[P, np.ones(len(P))] @ M.T
+        w = h[:, 3:4]
+        ndc = h[:, :2] / np.where(np.abs(w) < 1e-12, 1e-12, w)
+        W, H = self.view.plotter.ren_win.GetSize()
+        x0, y0, x1, y1 = ren.GetViewport()
+        xy = np.c_[(ndc[:, 0] + 1) / 2 * (x1 - x0) * W + x0 * W, (ndc[:, 1] + 1) / 2 * (y1 - y0) * H + y0 * H]
+        return xy, front_facing(P, N, cam.GetPosition()) & (w[:, 0] > 0)
+
+    def _ids(self, mask) -> set[int]:
+        pts = self.view.doc.get("targets").points
+        return {pts[i].id for i in np.flatnonzero(mask)}
+
+    def set_points(self, ids, picked: int | None = None) -> None:
+        self.points = {int(i) for i in ids}
+        self.picked = picked
+        for fn in self.points_changed:
+            fn()
+        self.picked = None
+
+    def clear_points(self) -> None:
+        self.set_points(set())
+
+    def prune_points(self) -> None:
+        """The targets changed (delete, undo, regenerate): forget picked ids that are gone."""
+        doc = self.view.doc
+        have = {p.id for p in doc.get("targets").points} if doc is not None else set()
+        if self.points - have:
+            self.set_points(self.points & have)
+
+    def click_points(self, at, ctrl: bool = False) -> int | None:
+        xy, front = self.projected()
+        i = nearest(xy, at, CLICK_PX, front)
+        if i is None:
+            if not ctrl:
+                self.clear_points()
+            return None
+        pid = self.view.doc.get("targets").points[i].id
+        if ctrl:
+            self.set_points(self.points ^ {pid})
+        else:
+            self.set_points({pid}, picked=pid)
+        self.say(f"{len(self.points)} target(s) selected")
+        return pid
+
+    def lasso_points(self, poly, ctrl: bool = False) -> None:
+        xy, front = self.projected()
+        ids = self._ids(in_polygon(xy, poly) & front)
+        self.set_points(self.points | ids if ctrl else ids)
+        self.say(f"{len(self.points)} target(s) selected")
+
+    def brush_points(self, at, ctrl: bool = False) -> None:
+        xy, front = self.projected()
+        ids = self._ids(within(xy, at, BRUSH_PX) & front)
+        new = self.points - ids if ctrl else self.points | ids
+        if new != self.points:
+            self.set_points(new)
+
+    def _draw_lasso(self, pts) -> None:
+        if self._lasso_actor is None and len(pts) < 2:
+            return
+        if self._lasso_actor is None:
+            mapper = vtk.vtkPolyDataMapper2D()
+            a = vtk.vtkActor2D()
+            a.SetMapper(mapper)
+            a.GetProperty().SetColor(1.0, 0.85, 0.04)
+            a.GetProperty().SetLineWidth(1.5)
+            self.view.plotter.renderer.AddViewProp(a)
+            self._lasso_actor = a
+        if len(pts) < 2:
+            self._lasso_actor.VisibilityOff()
+            return
+        loop = list(pts) + [pts[0]]
+        poly = pv.lines_from_points(np.c_[np.asarray(loop, float), np.zeros(len(loop))])
+        self._lasso_actor.GetMapper().SetInputData(poly)
+        self._lasso_actor.VisibilityOn()
+
     # --- picking ----------------------------------------------------------------------------
 
     def _pick(self, x: int, y: int):
@@ -215,6 +335,15 @@ class PickTools:
     def _press(self, obj, _e) -> None:
         if self.mode == "Orbit":
             return
+        if self.mode in POINT_MODES:
+            self._down = True
+            at = obj.GetEventPosition()
+            self._lasso = [at]
+            if self.mode == "Brush points":
+                self.brush_points(at, bool(obj.GetControlKey()))
+                self.view.plotter.render()
+            self._abort("LeftButtonPressEvent")
+            return
         self._down = True
         self.stroke += 1
         hit = self._pick(*obj.GetEventPosition())
@@ -225,6 +354,18 @@ class PickTools:
     def _move(self, obj, _e) -> None:
         if self.mode == "Orbit" or self._rotating:
             return
+        if self.mode in POINT_MODES:
+            if not self._down:
+                return
+            at = obj.GetEventPosition()
+            if self.mode == "Brush points":
+                self.brush_points(at, bool(obj.GetControlKey()))
+            else:
+                self._lasso.append(at)
+                self._draw_lasso(self._lasso)
+            self.view.plotter.render()
+            self._abort("MouseMoveEvent")
+            return
         hit = self._pick(*obj.GetEventPosition())
         self._show_ring(hit)
         if self._down and hit is not None and self.mode in BRUSH_MODES:
@@ -233,7 +374,17 @@ class PickTools:
         if self._down:
             self._abort("MouseMoveEvent")
 
-    def _release(self, _obj, _e) -> None:
+    def _release(self, obj, _e) -> None:
+        if self._down and self.mode == "Select points":
+            path = np.asarray(self._lasso, float).reshape(-1, 2)
+            ctrl = bool(obj.GetControlKey())
+            if len(path) < 3 or np.ptp(path, axis=0).max() < LASSO_MIN_PX:
+                self.click_points(path[0] if len(path) else obj.GetEventPosition(), ctrl)
+            else:
+                self.lasso_points(path, ctrl)
+            self._lasso = []
+            self._draw_lasso([])
+            self.view.plotter.render()
         if self._down:
             self._down = False
             self._abort("LeftButtonReleaseEvent")

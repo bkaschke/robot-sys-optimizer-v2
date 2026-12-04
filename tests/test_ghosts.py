@@ -93,10 +93,13 @@ def test_overlays_follow_document_changes(qtbot, monkeypatch):
         p.show_ghosts.setChecked(True)
         cov, ghosts = v.coverage_actor, v.stop_actors("ghosts")
         assert cov is not None and ghosts
-        # fewer targets: the coverage is drawn again from the new targets
+        # fewer targets: the plans are cleared (GitHub #6) and their overlays go; undo brings them back
         t = w.doc.get("targets")
         new = t.model_copy(update={"points": t.points[:-3]})
         w.undo_stack.push(QtCommand(SetItem(w.doc, "targets", new, "drop points")))
+        assert not w.doc.get("results") and v.coverage_actor is None and not v.stop_actors("ghosts")
+        w.undo_stack.undo()
+        p.show_plan(0)
         assert v.coverage_actor is not None and v.coverage_actor is not cov
         # the robot moved: ghosts drawn again
         ghosts = v.stop_actors("ghosts")

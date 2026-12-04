@@ -106,7 +106,21 @@ class FrameSearch(QGroupBox):
         self.table.resizeColumnsToContents()
         self.table.setVisible(bool(self.rows))
         self.use_btn.setVisible(bool(self.rows))
-        self.w.say(f"{len(self.rows)} position(s) found." if self.rows else "No usable position found.")
+        msg = f"{len(self.rows)} position(s) found." if self.rows else "No usable position found."
+        best = self.rows[0] if self.rows and not self.rows[0].error else None
+        if best is not None and best.short:
+            from doc.axis_length import LABEL
+
+            what = LABEL.get(self.w.doc.get("system").kind, "axis")
+            msg += (
+                f" The best one leaves {best.short} point(s) out of reach because the {what} is too "
+                "short: turn on Adaptive length (Plan panel) to lengthen it to the part."
+            )
+        elif best is not None and best.lengthened:
+            from doc.axis_length import describe
+
+            msg += f" Adaptive length: the axis is lengthened to {describe(best.base)}."
+        self.w.say(msg)
 
     def use(self, i: int) -> bool:
         from doc.frame import use_frame

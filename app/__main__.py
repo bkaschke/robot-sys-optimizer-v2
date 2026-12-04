@@ -29,6 +29,42 @@ def smoke(w: MainWindow, qapp: QApplication) -> int:
     return 1 if bad or not examples() else 0
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _crash_log(w: MainWindow) -> None:
+    """GitHub #9: errors and hard crashes go to logs/; a crash last time is reported now."""
+    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtWidgets import QMessageBox
+
+    from app import crash_log
+
+    class _Relay(QObject):
+        error = Signal(str, str)
+
+    relay = _Relay(w)
+    w._crash_relay = relay
+
+    def shown(path: str, text: str) -> None:
+        last = text.strip().splitlines()[-1] if text.strip() else "error"
+        w.say(f"The app hit an error ({last}); details are in {path}")
+
+    relay.error.connect(shown, Qt.ConnectionType.QueuedConnection)
+    old = crash_log.leftover(ROOT)
+    try:
+        crash_log.install(ROOT, on_error=lambda p, t: relay.error.emit(str(p), t))
+    except OSError as e:  # a read-only folder: run without the log
+        w.say(f"No crash log ({e}).")
+        return
+    if old is not None:
+        QMessageBox.information(
+            w,
+            "Crash log",
+            "The app closed unexpectedly last time (or hit an error).\n\n"
+            f"What happened is saved in:\n{old}\n\nPlease attach this file when you report it.",
+        )
+
+
 def main(argv: list[str]) -> int:
     qapp = QApplication(argv)
     qapp.setApplicationName("Robot System Optimizer")
@@ -36,6 +72,10 @@ def main(argv: list[str]) -> int:
     w.show()
     w.raise_()
     w.activateWindow()
+    _crash_log(w)
+    from app import crash_log
+
+    qapp.aboutToQuit.connect(crash_log.close)
     if "--smoke" in argv[1:]:
         return smoke(w, qapp)
     if len(argv) > 1:
