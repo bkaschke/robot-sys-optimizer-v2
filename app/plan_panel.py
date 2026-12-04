@@ -610,6 +610,9 @@ class PlanPanel(QWidget):
             self.w.say(reason)
             self.status.setText(reason)
             return False
+        mover = getattr(self.w, "mover", None)
+        if mover is not None:
+            mover.attach(None)  # GitHub #11: no move handle while a plan runs
         self._adapt_axis()
         req = self.request()
         check_edges = self.edge.isChecked()

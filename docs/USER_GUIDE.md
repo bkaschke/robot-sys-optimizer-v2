@@ -29,7 +29,8 @@ walkthrough* highlights the next thing to do.
 - **Moving things**: select the part or a stay-out / speed zone (under *Stay-out zones*) in the
   model tree and drag the handle in the view: an arrow moves it along that world axis, a ring
   turns it. Moves snap to 10 mm / 5° (View ▸ *Snap moves* switches it); each drag is one undo
-  step. Exact values: *Properties...*.
+  step. Exact values: *Properties...*. The handle goes when nothing is selected, on Esc or when a
+  plan runs; right-click the item ▸ *Show move handle* / *Hide move handle*.
 - Mouse: left-drag rotates, middle-drag pans, the wheel zooms. View ▸ Fit (F), Iso (0), Top (7),
   Front (1), Right (3).
 - **View cube** (top right of the view): click a face (Top, Front, Right, ...), an edge or a corner

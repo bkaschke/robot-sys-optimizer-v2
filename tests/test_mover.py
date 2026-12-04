@@ -84,3 +84,45 @@ def test_zone_typed_values(qtbot, monkeypatch):
     finally:
         w.undo_stack.setClean()
         w.close()
+
+
+def test_handle_hides(qtbot, monkeypatch):
+    """GitHub #11: the handle goes when the selection is cleared, on Esc, when a plan runs, and from
+    the right-click menu (Show / Hide move handle)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QMessageBox
+
+    from app.main_window import MainWindow
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Discard)
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.show()
+    try:
+        assert w.open_folder(ROOT / "examples" / "rail_long_part")
+        m = w.mover
+
+        def menu(text):
+            return next(a for a in w.tree.context_actions("part") if a.text() == text)
+
+        w.tree.select("part")
+        assert m.gizmo.visible
+        menu("Hide move handle").trigger()
+        assert not m.gizmo.visible
+        menu("Show move handle").trigger()
+        assert m.gizmo.visible and m.item == "part"
+        w.tree.clearSelection()
+        w.tree.setCurrentItem(None)
+        assert not m.gizmo.visible
+        w.tree.select("part")
+        assert w.esc_shortcut.key() == QKeySequence(Qt.Key.Key_Escape)
+        w.esc_shortcut.activated.emit()  # a test window is not active: Qt does not route shortcuts
+        assert not m.gizmo.visible
+        menu("Show move handle").trigger()
+        w.plan.preset.setCurrentIndex(w.plan.preset.findData("quick"))
+        assert w.plan.run(block=True)
+        assert not m.gizmo.visible
+    finally:
+        w.undo_stack.setClean()
+        w.close()

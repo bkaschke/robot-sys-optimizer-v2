@@ -110,6 +110,13 @@ class MainWindow(QMainWindow):
 
         self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
         self.tree.item_selected.connect(self.mover.attach)
+        self.tree.selection_cleared.connect(lambda: self.mover.attach(None))
+        from PySide6.QtGui import QKeySequence, QShortcut
+
+        esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)  # GitHub #11: Esc drops the handle
+        esc.setContext(Qt.ShortcutContext.WindowShortcut)
+        esc.activated.connect(self.hide_handle)
+        self.esc_shortcut = esc
         self.tree.overlays = self.plan.overlay_rows
         self.tree.paths_row = self._paths_row
         from app.view_menu import view_actions
@@ -119,6 +126,7 @@ class MainWindow(QMainWindow):
             + collision_actions(self, item_id)
             + self.plan.tree_actions(item_id)
             + self._part_actions(item_id)
+            + self._handle_actions(item_id)
         )
         self.tree.delete_requested.connect(lambda k: self.delete_part() if k == "part" else None)
         self.docks: dict[str, QDockWidget] = {}
@@ -677,6 +685,23 @@ class MainWindow(QMainWindow):
         self.view.view("iso")
         self.say(f"{Path(path).name}: {len(self.doc.part_mesh().faces)} triangles")
         return True
+
+    def hide_handle(self) -> None:
+        """Esc: the move handle goes and the tree row is no longer selected."""
+        if self.mover.item is not None:
+            self.tree.clearSelection()
+            self.mover.attach(None)
+
+    def _handle_actions(self, item_id: str) -> list:
+        """Right-click on the part / a stay-out zone: Show or Hide move handle (GitHub #11)."""
+        if not self.mover.movable(item_id):
+            return []
+        from PySide6.QtGui import QAction
+
+        shown = self.mover.item == item_id and self.mover.gizmo.visible
+        a = QAction("Hide move handle" if shown else "Show move handle", self)
+        a.triggered.connect(lambda: self.mover.attach(None if shown else item_id))
+        return [a]
 
     def _part_actions(self, item_id: str) -> list:
         if item_id != "part" or self.doc is None or self.doc.get("part") is None:

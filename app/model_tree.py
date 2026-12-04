@@ -25,6 +25,7 @@ class ModelTree(QTreeWidget):
     visibility_changed = Signal(str, bool)
     properties_requested = Signal(str)  # right-click > Properties...
     delete_requested = Signal(str)  # the Delete key on a row (GitHub #10: the part)
+    selection_cleared = Signal()  # nothing selected any more (GitHub #11: the move handle goes)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -172,7 +173,11 @@ class ModelTree(QTreeWidget):
         m.exec(self.viewport().mapToGlobal(pos))
 
     def _selected(self) -> None:
-        if not self._building and (k := self.current_id()):
+        if self._building:
+            return
+        if not self.selectedItems():
+            self.selection_cleared.emit()
+        elif k := self.current_id():
             self.item_selected.emit(k)
 
     def _changed(self, it: QTreeWidgetItem, col: int) -> None:
