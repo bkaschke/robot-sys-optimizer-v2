@@ -333,6 +333,11 @@ def plan(
         sol.provenance = {**prov, **(sol.provenance or {})}
         sol.planner = sol.planner or req.preset
     status = f"{len(plans)} plan(s); best {plans[0][0].label}" if plans else "No plan found."
+    if plans:
+        from doc.axis_length import short_note
+
+        note = short_note(doc, plans[0][0].unreached)
+        status = f"{status}. {note}" if note else status
     return PlanOutcome(list(plans), status, time.time() - t0)
 
 

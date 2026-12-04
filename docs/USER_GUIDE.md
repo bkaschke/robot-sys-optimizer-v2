@@ -95,6 +95,13 @@ system* ▸ *Add TCP here* puts a TCP exactly on one. *(advanced)* *Contact part
 allowed to touch the work), and *Collision geometry*: the package's mode, *Show collision shapes*
 (blue wireframe) and *Check* (names, stages, travel, meshes and their collision copies).
 
+*Max stations* (Plan panel) is saved with the project. **Where the base may go**: a mobile base
+is not held to a travel box; the planner looks all around the part (its outline plus the robot's
+reach). A rail or gantry keeps its length unless **Adaptive length** (Plan panel, rail / gantry) is on:
+then *Run* (and *Find position*) first lengthens the axis so the carriage can stand over every
+target (one undo step, the bodies follow). With it off, the plan (and the best position) says how
+many points were out of reach because the axis is too short.
+
 *Tool design* (Plan panel ▸ *Optimizer*): two versions. **Tool only (keep the plan's stops)**
 changes only the tool, for the stops of the plan chosen in the list (run a station plan first): the
 robot, rail and gantry positions stay. **Tool and stops together** plans the stops with each tool

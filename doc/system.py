@@ -58,6 +58,8 @@ class SystemSettings(BaseModel):
     lift: Literal["integrated", "separate"] = "separate"
     z_range: tuple[float, float] | None = None  # mount height range (m); None: the current height
     when: dict[str, Literal["fixed", "station", "motion"]] = Field(default_factory=dict)
+    # rail / gantry: lengthen the axis to the part before planning (GitHub #14, doc.axis_length)
+    adaptive_length: bool = False
 
     @field_validator("z_range")
     @classmethod
@@ -257,6 +259,29 @@ def make_base(
             fixed_standoff_m=0.4,
         )
     raise ValueError(f"unknown system {kind!r}; one of {', '.join(SYSTEMS)}")
+
+
+MOBILE_CLEAR_M = 1.0  # beyond the robot's reach: the chassis and the standoff to the part
+
+
+def mobile_area(base: Base, part_box: np.ndarray, reach: float) -> Base:
+    """A mobile base drives anywhere (GitHub #14): its x / y travel (base frame) covers the
+    part's world-xy box ``part_box`` (lo, hi) widened by ``reach`` + MOBILE_CLEAR_M on every side,
+    and at least the range set before (the jog area). Other carriers are returned unchanged."""
+    if base.carrier != "mobile" or base.mode != "movable" or part_box is None:
+        return base
+    from core.transforms import pose_to_matrix
+
+    T = pose_to_matrix(base.pose)
+    m = float(reach) + MOBILE_CLEAR_M
+    lo, hi = np.asarray(part_box[0], float) - m, np.asarray(part_box[1], float) + m
+    corners = np.array([[x, y, 0.0, 1.0] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])])
+    local = corners @ np.linalg.inv(T).T
+    j = base.joints
+    x = (min(local[:, 0].min(), j.x[0]), max(local[:, 0].max(), j.x[1]))
+    y = (min(local[:, 1].min(), j.y[0]), max(local[:, 1].max(), j.y[1]))
+    joints = j.model_copy(update={"x": tuple(map(float, x)), "y": tuple(map(float, y))})
+    return base.model_copy(update={"joints": joints})
 
 
 def base_pose_on(base: Base) -> np.ndarray:
