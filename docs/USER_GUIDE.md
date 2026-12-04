@@ -173,6 +173,10 @@ These panels are for placing and comparing by hand:
 
 - **Setup** panel: robot, mount (floor, wall, ceiling, angled, pedestal), external axis and its
   travel ranges, drive type of a mobile base, the tool, stay-out boxes.
+  **Mobile base: side and standoff**: tick the robot side(s) that may face the part, the part
+  sides it may work from (none ticked: all) and the standoff range (base outline to part outline,
+  top view). The planner then stops the base along the part's edge with that side parallel to it;
+  the allowed band is drawn green on the floor. No robot side ticked: the base may stand anywhere.
   *Import URDF...* (beside the robot list): a robot from a URDF folder or .zip with its meshes,
   copied into the project (the flange is the end of the longest chain). It uses a numeric IK:
   display, jogging and the reach check work; planning needs a built-in robot and says so.

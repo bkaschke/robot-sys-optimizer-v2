@@ -120,6 +120,7 @@ class SetupPanel(QWidget):
         self.drive.activated.connect(lambda _i: self._ui(lambda: self.set_drive(self.drive.currentData())))
         f.addRow("Drive", self.drive)
         lay.addWidget(g)
+        lay.addWidget(self._contour_box())
 
         g = QGroupBox("End effector")
         f = QFormLayout(g)
@@ -339,6 +340,87 @@ class SetupPanel(QWidget):
             return False
         return self._push(SetItem(self.doc, "system", s, f"{name}: {WHEN_LABELS[when].lower()}"))
 
+    # --- mobile: side facing the part and standoff (GitHub #5) --------------------------------
+
+    def _contour_box(self):
+        from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QGridLayout, QLabel
+
+        from doc.mobile_side import PART_SIDES, ROBOT_SIDES
+
+        g = QGroupBox("Mobile base: side and standoff")
+        g.setToolTip(
+            "Tick the robot sides that may face the part: the planner then stops the base along the "
+            "part's edge, that side parallel to it, at a gap within the standoff range. None ticked: "
+            "the base may stand anywhere, at any heading."
+        )
+        grid = QGridLayout(g)
+        grid.addWidget(QLabel("Robot side facing the part"), 0, 0, 1, 4)
+        self.robot_side = {}
+        for i, s in enumerate(ROBOT_SIDES):
+            c = QCheckBox(s)
+            c.toggled.connect(lambda _on: self._contour_changed())
+            grid.addWidget(c, 1, i)
+            self.robot_side[s] = c
+        grid.addWidget(QLabel("Part sides to work from (none: all)"), 2, 0, 1, 4)
+        self.part_side = {}
+        for i, s in enumerate(PART_SIDES):
+            c = QCheckBox(s)
+            c.toggled.connect(lambda _on: self._contour_changed())
+            grid.addWidget(c, 3, i)
+            self.part_side[s] = c
+        grid.addWidget(QLabel("Standoff (base to part)"), 4, 0, 1, 2)
+        self.standoff_min, self.standoff_max = QDoubleSpinBox(), QDoubleSpinBox()
+        for sp, tip in ((self.standoff_min, "smallest"), (self.standoff_max, "largest")):
+            sp.setRange(0, 10000)
+            sp.setDecimals(0)
+            sp.setSingleStep(50)
+            sp.setSuffix(" mm")
+            sp.setToolTip(f"The {tip} gap between the base outline and the part outline (top view).")
+            sp.editingFinished.connect(self._contour_changed)
+        self.standoff_min.setValue(300)
+        self.standoff_max.setValue(600)
+        grid.addWidget(self.standoff_min, 4, 2)
+        grid.addWidget(self.standoff_max, 4, 3)
+        g.setVisible(False)
+        self.contour_box = g
+        return g
+
+    def _contour_changed(self) -> None:
+        if self._loading:
+            return
+        self._ui(
+            lambda: self.set_contour(
+                [s for s, c in self.robot_side.items() if c.isChecked()],
+                [s for s, c in self.part_side.items() if c.isChecked()],
+                self.standoff_min.value() / 1000,
+                self.standoff_max.value() / 1000,
+            )
+        )
+
+    def set_contour(self, sides, part_sides, lo_m: float, hi_m: float) -> bool:
+        """Robot sides facing the part, part sides to work from, standoff range (one undo step)."""
+        from doc.mobile_side import set_contour
+
+        base = self.doc.get("axis")
+        new = set_contour(base, sides, part_sides, lo_m, max(lo_m, hi_m))
+        if new == base:
+            return False
+        return self._push(SetItem(self.doc, "axis", new, "Mobile side and standoff"))
+
+    def _show_contour(self) -> None:
+        from doc.mobile_side import contour_of
+
+        s = self.doc.get("system")
+        self.contour_box.setVisible(s.kind in MOBILE)
+        sides, part_sides, lo, hi = contour_of(self.doc.get("axis"))
+        for k, c in self.robot_side.items():
+            c.setChecked(k in sides)
+        for k, c in self.part_side.items():
+            c.setChecked(k in part_sides)
+        if lo is not None:
+            self.standoff_min.setValue(lo * 1000)
+            self.standoff_max.setValue((hi if hi is not None else lo) * 1000)
+
     def set_drive(self, drive: str) -> bool:
         s = self.doc.get("system").model_copy(update={"drive": drive})
         return self._push(SetItem(self.doc, "system", s, f"Drive: {drive}"))
@@ -504,6 +586,7 @@ class SetupPanel(QWidget):
             self.system.setCurrentIndex(max(self.system.findData(s.kind), 0))
             self.drive.setCurrentIndex(max(self.drive.findData(s.drive), 0))
             self.drive.setEnabled(s.kind in MOBILE)
+            self._show_contour()
             dofs = self.dofs()
             self.table.setRowCount(len(dofs))
             for i, d in enumerate(dofs):

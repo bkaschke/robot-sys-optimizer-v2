@@ -134,6 +134,8 @@ class Viewport(QWidget):
                 a.user_matrix = T
             if getattr(self, "_psel_actor", None) is not None:  # picked targets (GitHub #3)
                 self._psel_actor.user_matrix = T
+            if self.band_actor is not None:  # the mobile standoff band follows the part (#5)
+                self._draw("axis")
             if self.doc.project.part is None or self._part_mesh_changed():
                 self._draw("part")
                 self._draw("targets")
@@ -723,6 +725,28 @@ class Viewport(QWidget):
         self._axis_key = [(b.name, len(b.mesh.vertices)) for b in bodies]
         for b in bodies:
             self._add("axis", to_pv(b.mesh), b.T, color=CARRIER_COLOR, opacity=0.9, pickable=False)
+        self._draw_band(doc)
+
+    @property
+    def band_actor(self):
+        return getattr(self, "_band_actor", None)
+
+    def _draw_band(self, doc) -> None:
+        """The floor band a mobile base's facing side may stand in (GitHub #5), green."""
+        from doc.mobile_side import band_quads
+
+        try:
+            quads = band_quads(doc)
+        except Exception:  # noqa: BLE001 - no part mesh yet: no band
+            quads = []
+        self._band_actor = None
+        if not quads:
+            return
+        pts = np.vstack([q for q, _s in quads])
+        faces = np.hstack([[4, 4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 3] for i in range(len(quads))])
+        self._band_actor = self._add(
+            "axis", pv.PolyData(pts, faces=faces), None, color="#30a46c", opacity=0.35, pickable=False
+        )
 
     def _draw_targets(self, doc) -> None:
         pts = doc.get("targets").points
