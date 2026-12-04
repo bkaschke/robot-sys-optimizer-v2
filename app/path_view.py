@@ -15,6 +15,13 @@ class PathView:
     def __init__(self, viewport):
         self.view = viewport
         self.actors: list = []
+        self.visible = True  # model tree "Paths" (GitHub #7)
+
+    def set_visible(self, on: bool) -> None:
+        self.visible = bool(on)
+        for a in self.actors:
+            a.SetVisibility(self.visible)
+        self.view.plotter.render()
 
     def clear(self) -> None:
         for a in self.actors:
@@ -24,6 +31,7 @@ class PathView:
     def _add(self, mesh, T, **kw) -> None:
         a = self.view.plotter.add_mesh(mesh, pickable=False, reset_camera=False, render=False, **kw)
         a.user_matrix = T
+        a.SetVisibility(self.visible)
         self.actors.append(a)
 
     def show(self, runs: list[np.ndarray], scale: float) -> None:

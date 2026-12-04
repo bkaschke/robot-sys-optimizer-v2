@@ -415,7 +415,14 @@ class PathsPanel(QWidget):
             if P:
                 runs.append(np.array(P))
         m = self.out_doc.part_mesh()
+        self.path_view.visible = self.doc.get("view").show_paths if self.doc is not None else True
         self.path_view.show(runs, float(np.linalg.norm(m.extents)) if m is not None else 1.0)
+        self._tree()
+
+    def _tree(self) -> None:
+        tree = getattr(self.w, "tree", None)
+        if tree is not None:
+            tree.rebuild()  # the "Paths" row comes and goes with the paths
 
     def _fill_table(self) -> None:
         rows = cycle_table(self.out_doc, self.out)
@@ -441,7 +448,10 @@ class PathsPanel(QWidget):
         self.out = self.out_doc = self._tkey = None
         self._chk = None
         self.w.view.set_collision()
+        had = bool(self.path_view.actors)
         self.path_view.clear()
+        if had:
+            self._tree()
         self.table.setRowCount(0)
         self.slider.blockSignals(True)
         self.slider.setRange(0, 0)

@@ -89,6 +89,7 @@ class ViewState(_Item):
 
     opacity: dict[str, float] = Field(default_factory=dict)
     frames: dict[str, float] = Field(default_factory=dict)
+    show_paths: bool = True  # the built path preview (model tree row "Paths", GitHub #7)
 
 
 class ConfigRule(_Item):

@@ -72,3 +72,24 @@ def test_collision_checker_ready_after_build(win, monkeypatch):
     p = win.paths
     assert p.build(block=True)
     assert p._chk is not None
+
+
+def test_hide_paths_from_tree(win):
+    """GitHub #7: a "Paths" tree row (tick box, Show / Hide) once paths are built; saved in the view
+    settings, undoable."""
+    p = win.paths
+    assert "paths" not in win.tree._items
+    win.plan.preset.setCurrentIndex(win.plan.preset.findData("quick"))
+    assert win.plan.run(block=True) and p.build(block=True)
+    assert "paths" in win.tree._items
+    win.tree.set_checked("paths", False)
+    assert not win.doc.get("view").show_paths
+    assert p.path_view.actors and not any(a.GetVisibility() for a in p.path_view.actors)
+    win.undo_stack.undo()
+    assert win.doc.get("view").show_paths and all(a.GetVisibility() for a in p.path_view.actors)
+    win.undo_stack.redo()
+    p.go_to(1)
+    p._draw_path()  # drawn again: stays hidden
+    assert not any(a.GetVisibility() for a in p.path_view.actors)
+    p.clear()
+    assert "paths" not in win.tree._items

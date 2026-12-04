@@ -111,6 +111,7 @@ class MainWindow(QMainWindow):
         self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
         self.tree.item_selected.connect(self.mover.attach)
         self.tree.overlays = self.plan.overlay_rows
+        self.tree.paths_row = self._paths_row
         from app.view_menu import view_actions
 
         self.tree.extra_actions = lambda item_id: (
@@ -543,6 +544,8 @@ class MainWindow(QMainWindow):
         self.view.refresh(item)
         if item == "view":
             self.world_frame_action.setChecked("world" in self.doc.get("view").frames)
+            if self.paths.path_view.visible != self.doc.get("view").show_paths:
+                self.paths.path_view.set_visible(self.doc.get("view").show_paths)
         if item in ("part", "stayouts"):
             self.mover.follow()
         if item == "part":
@@ -677,9 +680,29 @@ class MainWindow(QMainWindow):
     def delete_points(self, p, radius, n, stroke) -> None:
         self.targets.delete_points(p, radius, n, stroke)
 
+    def _paths_row(self):
+        if self.doc is None or not self.paths.path_view.actors:
+            return None
+        return self.doc.get("view").show_paths
+
+    def show_paths(self, on: bool) -> None:
+        """Show / hide the built paths (model tree "Paths"); saved in the view settings, undoable."""
+        from app.undo import QtCommand
+        from doc.commands import SetItem
+
+        st = self.doc.get("view")
+        if st.show_paths == bool(on):
+            return
+        text = "Show paths" if on else "Hide paths"
+        self.undo_stack.push(
+            QtCommand(SetItem(self.doc, "view", st.model_copy(update={"show_paths": bool(on)}), text))
+        )
+
     def _tree_visibility(self, item_id: str, on: bool) -> None:
         if item_id.startswith("overlay/"):  # a plan's show-on-part overlay
             self.plan.set_overlay(item_id, on)
+        elif item_id == "paths":
+            self.show_paths(on)
         else:
             self.view.set_visible(item_id, on)
 

@@ -34,6 +34,7 @@ class ModelTree(QTreeWidget):
         self._building = False
         self.extra_actions = None  # fn(item_id) -> [QAction] (the window adds its own entries)
         self.overlays = None  # fn() -> [(item id, text, shown)]: the plans' show-on-part rows
+        self.paths_row = None  # fn() -> shown, or None while no paths are built (GitHub #7)
         self.itemSelectionChanged.connect(self._selected)
         self.itemChanged.connect(self._changed)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -117,6 +118,11 @@ class ModelTree(QTreeWidget):
             sh = self._add(st, "overlays", "Show on the part", tip="For the plan selected above.")
             for k, text, on in self.overlays():
                 self._add(sh, k, text, checkable=True, checked=on)
+        on = self.paths_row() if self.paths_row is not None else None
+        if on is not None:
+            self._add(
+                None, "paths", "Paths", checkable=True, checked=on, tip="The built paths in the 3D view."
+            )
         self.expandAll()
         if sel in self._items:
             self.setCurrentItem(self._items[sel])
