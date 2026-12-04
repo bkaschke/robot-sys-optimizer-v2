@@ -111,12 +111,6 @@ class MainWindow(QMainWindow):
         self.mover = Mover(self)  # the move handle of the part / zone selected in the tree
         self.tree.item_selected.connect(self.mover.attach)
         self.tree.selection_cleared.connect(lambda: self.mover.attach(None))
-        from PySide6.QtGui import QKeySequence, QShortcut
-
-        esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)  # GitHub #11: Esc drops the handle
-        esc.setContext(Qt.ShortcutContext.WindowShortcut)
-        esc.activated.connect(self.hide_handle)
-        self.esc_shortcut = esc
         self.tree.overlays = self.plan.overlay_rows
         self.tree.paths_row = self._paths_row
         from app.view_menu import view_actions
@@ -295,7 +289,7 @@ class MainWindow(QMainWindow):
         self.walk_action.setCheckable(True)
         e.addSeparator()
         self._act(e, "Select the &whole part", lambda: self.tools.select_all(), "Ctrl+A")
-        self._act(e, "&Clear the selection", lambda: self.tools.clear(), "Esc")
+        self.clear_action = self._act(e, "&Clear the selection", self.clear_selection, "Esc")
         self.mode_group = QActionGroup(self)
         self.mode_actions = {}
         for mode in MODES:
@@ -685,6 +679,11 @@ class MainWindow(QMainWindow):
         self.view.view("iso")
         self.say(f"{Path(path).name}: {len(self.doc.part_mesh().faces)} triangles")
         return True
+
+    def clear_selection(self) -> None:
+        """Esc: the surface selection, and the move handle (GitHub #11)."""
+        self.tools.clear()
+        self.hide_handle()
 
     def hide_handle(self) -> None:
         """Esc: the move handle goes and the tree row is no longer selected."""
