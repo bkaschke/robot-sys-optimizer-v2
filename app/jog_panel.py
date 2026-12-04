@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from app.undo import QtCommand
 from core.jog import AXES, MAX_STEP, jog_pose, nearest_ik
 from doc.commands import SetItem
+from doc.mobile_jog import free_clip, step
 
 FRAMES = ("Joint", "World", "Robot base", "Tool")
 AXIS_TEXT = {"s": "Rail", "x": "X", "y": "Y", "yaw": "Heading", "lift": "Lift"}
@@ -40,7 +41,22 @@ TICK_S = 0.040  # continuous jog: one move every 40 ms while a button is held
 FULL_SPEED = {"move": 0.25, "turn": np.radians(45.0), "joint": np.radians(45.0)}  # at 100 %
 
 
+ARROWS = {  # name -> (text, forward, left, turn) as multiples of the step / turn step
+    "forward": ("↑", 1, 0, 0),
+    "back": ("↓", -1, 0, 0),
+    "left": ("←", 0, 1, 0),
+    "right": ("→", 0, -1, 0),
+    "turn_left": ("⟲", 0, 0, 1),
+    "turn_right": ("⟳", 0, 0, -1),
+}
+DRIVE_STEPS_MM = (10, 50, 100, 500)
+TURN_STEPS_DEG = (1, 5, 15)
+
+
 class JogPanel(QWidget):
+    MAX_DRIVE = 0.5  # m/s with the pad at its edge (GitHub #4)
+    MAX_TURN = np.radians(30.0)  # rad/s with the turn slider at its end
+
     def __init__(self, window):
         super().__init__()
         self.w = window
@@ -131,6 +147,9 @@ class JogPanel(QWidget):
         self.axis_box = QGroupBox("External axis")
         self.axis_form = QFormLayout(self.axis_box)
         lay.addWidget(self.axis_box)
+        self._spins: dict = {}
+        self._build_drive()
+        lay.addWidget(self.drive_box)
         lay.addStretch(1)
         self._frame_changed()
         self._mode_changed()
@@ -320,18 +339,130 @@ class JogPanel(QWidget):
         if c is None:
             return {}
         v = self.w.view.axis_v
-        return c.clip(v if v is not None else c.values_for_base(self.doc.T_world_base()))
+        return free_clip(c, v if v is not None else c.values_for_base(self.doc.T_world_base()))
+
+    # --- driving a mobile base (GitHub #4) ---------------------------------------------------
+
+    def _build_drive(self) -> None:
+        from PySide6.QtWidgets import QSizePolicy
+
+        from app.joy_pad import JoyPad
+
+        box = QGroupBox("Drive (mobile base)")
+        f = QFormLayout(box)
+        self.drive_step = QComboBox()
+        for mm in DRIVE_STEPS_MM:
+            self.drive_step.addItem(f"{mm} mm", mm / 1000)
+        self.drive_step.setCurrentIndex(2)
+        self.drive_turn = QComboBox()
+        for d in TURN_STEPS_DEG:
+            self.drive_turn.addItem(f"{d}°", float(np.radians(d)))
+        self.drive_turn.setCurrentIndex(1)
+        steps = QHBoxLayout()
+        steps.addWidget(self.drive_step)
+        steps.addWidget(self.drive_turn)
+        f.addRow("Step / turn", steps)
+        self.drive_frame = QComboBox()
+        self.drive_frame.addItems(["Base", "World"])
+        self.drive_frame.setToolTip("Base: forward is the base's front. World: forward is +x, left is +y.")
+        f.addRow("Frame", self.drive_frame)
+        grid = QGridLayout()
+        cells = {
+            "turn_left": (0, 0),
+            "forward": (0, 1),
+            "turn_right": (0, 2),
+            "left": (1, 0),
+            "back": (1, 1),
+            "right": (1, 2),
+        }
+        self.arrow_buttons = {}
+        for name, (r, c) in cells.items():
+            b = QPushButton(ARROWS[name][0])
+            b.setAutoRepeat(True)  # held: repeats
+            b.setAutoRepeatDelay(350)
+            b.setAutoRepeatInterval(100)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            b.setToolTip(f"Drive {name.replace('_', ' ')} by one step (hold to repeat).")
+            b.clicked.connect(lambda _=False, n=name: self.arrow(n))
+            grid.addWidget(b, r, c)
+            self.arrow_buttons[name] = b
+        f.addRow(grid)
+        self.pad = JoyPad()
+        self.turn_slider = QSlider(Qt.Orientation.Horizontal)
+        self.turn_slider.setRange(-100, 100)
+        self.turn_slider.setToolTip("Turn while held: left = counter-clockwise; it springs back.")
+        self.turn_slider.sliderReleased.connect(lambda: self.turn_slider.setValue(0))
+        padrow = QVBoxLayout()
+        padrow.addWidget(self.pad, 0, Qt.AlignmentFlag.AlignHCenter)
+        padrow.addWidget(self.turn_slider)
+        f.addRow(padrow)
+        self._drive_timer = QTimer(self)
+        self._drive_timer.setInterval(50)
+        self._drive_timer.timeout.connect(lambda: self.drive_tick(0.05))
+        self.pad.moved.connect(lambda *_: self._drive_follow())
+        self.turn_slider.valueChanged.connect(lambda *_: self._drive_follow())
+        box.setVisible(False)
+        self.drive_box = box
+
+    def _drive_follow(self) -> None:
+        on = self.pad.active() or self.turn_slider.value() != 0
+        if on and not self._drive_timer.isActive():
+            self._drive_timer.start()
+        elif not on:
+            self._drive_timer.stop()
+
+    def _drive(self, forward: float, left: float, turn: float) -> None:
+        v = self.axis_values()
+        if "x" not in v or "yaw" not in v:
+            return
+        self.w.view.set_axis(step(v, forward, left, turn, self.drive_frame.currentText().lower()))
+        self._show_axis()
+        self.update_readout()
+
+    def arrow(self, name: str) -> None:
+        _t, fw, lf, tn = ARROWS[name]
+        d, a = float(self.drive_step.currentData()), float(self.drive_turn.currentData())
+        self._drive(fw * d, lf * d, tn * a)
+
+    def drive_tick(self, dt: float) -> None:
+        """One step of the pad / turn slider, ``dt`` seconds long."""
+        s = self.MAX_DRIVE * dt
+        turn = -self.turn_slider.value() / 100 * self.MAX_TURN * dt
+        if self.pad.active() or turn:
+            self._drive(self.pad.vy * s, -self.pad.vx * s, turn)
+
+    def _show_axis(self) -> None:
+        v = self.axis_values()
+        for n in self._sliders:
+            self._show_slider(n, v[n])
+        for n, sp in self._spins.items():
+            sp.blockSignals(True)
+            sp.setValue(v[n] * 1000)
+            sp.blockSignals(False)
 
     def _build_axis(self) -> None:
         while self.axis_form.rowCount():
             self.axis_form.removeRow(0)
         self._sliders = {}
+        self._spins = {}
         c = self._carrier()
         self.axis_box.setVisible(c is not None)
+        mobile = c is not None and c.kind == "mobile"
+        self.drive_box.setVisible(mobile)
         if c is None:
             return
         v = self.axis_values()
         for n, (lo, hi) in zip(c.dofs, c.bounds, strict=True):
+            if mobile and n in ("x", "y"):  # GitHub #4: no limits on the floor
+                sp = QDoubleSpinBox()
+                sp.setRange(-1e7, 1e7)
+                sp.setDecimals(0)
+                sp.setSuffix(" mm")
+                sp.setValue(v[n] * 1000)
+                sp.valueChanged.connect(lambda mm, n=n: self.set_axis_value(n, mm / 1000))
+                self._spins[n] = sp
+                self.axis_form.addRow(AXIS_TEXT.get(n, n), sp)
+                continue
             s = QSlider(Qt.Orientation.Horizontal)
             s.setRange(0, SLIDER_STEPS)
             lab = QLabel()
@@ -361,6 +492,5 @@ class JogPanel(QWidget):
             return
         v[name] = float(value)
         self.w.view.set_axis(v)
-        if name in self._sliders:
-            self._show_slider(name, self.axis_values()[name])
+        self._show_axis()
         self.update_readout()

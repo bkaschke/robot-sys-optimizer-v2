@@ -183,6 +183,10 @@ These panels are for placing and comparing by hand:
 - **Jog** panel: move the joints, the TCP (world, base or tool frame) and the external axes.
   *Mode*: **Continuous** moves while a - / + button is held, at the *Speed* (100 % = 250 mm/s
   along an axis, 45°/s about one or per joint); **Step** moves one increment (mm / °) per click.
+  A **mobile base** drives without X / Y limits (type any position in mm). *Drive*: the arrows
+  move it one step (10 to 500 mm) or turn it (1 to 15°), held to repeat, in the base's frame
+  (forward = its front) or the world's; the **joystick pad** drives while you drag its dot (the
+  further from the centre, the faster, up to 0.5 m/s) and the slider under it turns the base.
 - **Plan** panel ▸ *Optimizer*: *Quick (cost based, no refinement)*, *Cost based (refined, zoned)*,
   *Rule based*, *Check only* (from where the base is now), and the two *Tool design* versions (see
   above). Only the settings the chosen optimizer uses are shown: the Costs for the cost-based ones

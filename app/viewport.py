@@ -590,7 +590,9 @@ class Viewport(QWidget):
             except Exception:  # noqa: BLE001
                 c = None
             if c is not None and c.kind != "static":
-                return c.T_world_base(c.clip(self.axis_v))
+                from doc.mobile_jog import free_clip
+
+                return c.T_world_base(free_clip(c, self.axis_v))  # a mobile base: no x / y limits
         return doc.T_world_base()
 
     def set_joints(self, q) -> None:
